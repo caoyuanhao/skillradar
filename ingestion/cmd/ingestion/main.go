@@ -172,7 +172,8 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	}
 	if cfg.RelayEnabled {
 		relay := &outbox.Relay{Source: st, Client: kafka, Topic: cfg.JobsTopic, Batch: cfg.RelayBatch,
-			Interval: cfg.RelayInterval, Log: log}
+			Interval: cfg.RelayInterval, Log: log,
+			Pruner: st, Retention: cfg.OutboxRetention, PruneEvery: time.Hour}
 		wg.Go(func() { relay.Run(ctx) })
 	}
 

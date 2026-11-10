@@ -16,6 +16,25 @@ type OutboxRow struct {
 	OccurredAt  time.Time
 }
 
+// PruneOutbox deletes rows published before cutoff, batch rows at a time
+// (short transactions, no long locks). Unpublished rows are never touched.
+// Kafka keeps events for 7 days, so the outbox needs no longer history.
+func (s *Store) PruneOutbox(ctx context.Context, cutoff time.Time, batch int) (int64, error) {
+	var total int64
+	for {
+		tag, err := s.pool.Exec(ctx, `DELETE FROM ingestion.outbox WHERE id IN (
+			SELECT id FROM ingestion.outbox WHERE published_at IS NOT NULL AND published_at < $1
+			ORDER BY id LIMIT $2)`, cutoff, batch)
+		if err != nil {
+			return total, err
+		}
+		total += tag.RowsAffected()
+		if tag.RowsAffected() < int64(batch) || ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+	}
+}
+
 // PublishOutbox claims up to limit unpublished rows (FOR UPDATE SKIP LOCKED,
 // so several relay replicas never send the same row concurrently), hands them
 // to publish, and marks them published only if publish succeeds. On failure

@@ -81,7 +81,7 @@ Copy `.env.example` to `.env` to change ports or credentials; every value has a 
 
 **Coverage caveat.** In those ~40k listings, Workday hosts 42.5% of postings and Greenhouse + Ashby + Lever together only ~15%, so the dataset over-represents startups and mid-size tech companies relative to large enterprises. A Workday connector is the obvious next source.
 
-CLI: `ingestion migrate`, `ingestion seed data/companies.csv`. Main settings (env): `SYNC_WORKERS`, `SCHEDULER_TICK`, `SYNC_INTERVAL_{HOT,NORMAL,COLD}`, `CLOSE_AFTER_MISSES`, `HTTP_REQUESTS_PER_SEC`, `SCHEDULER_ENABLED`, `RELAY_ENABLED` — see [`internal/config`](ingestion/internal/config/config.go).
+CLI: `ingestion migrate`, `ingestion seed data/companies.csv`. Main settings (env): `SYNC_WORKERS`, `SCHEDULER_TICK`, `SYNC_INTERVAL_{HOT,NORMAL,COLD}`, `CLOSE_AFTER_MISSES`, `HTTP_REQUESTS_PER_SEC`, `SCHEDULER_ENABLED`, `RELAY_ENABLED`, `OUTBOX_RETENTION` (default 7 days; published outbox rows older than this are pruned hourly) — see [`internal/config`](ingestion/internal/config/config.go).
 
 ## Backups
 

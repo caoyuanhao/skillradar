@@ -251,6 +251,38 @@ func TestPublishOutbox(t *testing.T) {
 	}
 }
 
+func TestPruneOutbox(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	c := seedCompany(t, s)
+	sync(t, s, c, job("a", "A", "x"), job("b", "B", "y"), job("c", "C", "z"))
+	// publish two, leave one unpublished
+	if _, err := s.PublishOutbox(ctx, 2, func(context.Context, []OutboxRow) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// age one published row past the cutoff
+	if _, err := s.Pool().Exec(ctx, `UPDATE ingestion.outbox SET published_at = now() - interval '8 days'
+		WHERE id = (SELECT min(id) FROM ingestion.outbox)`); err != nil {
+		t.Fatal(err)
+	}
+	// make the unpublished row old too: it must survive anyway
+	if _, err := s.Pool().Exec(ctx, `UPDATE ingestion.outbox SET occurred_at = now() - interval '30 days'
+		WHERE published_at IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := s.PruneOutbox(ctx, time.Now().Add(-7*24*time.Hour), 1)
+	if err != nil || n != 1 {
+		t.Fatalf("pruned %d rows, err %v; want 1", n, err)
+	}
+	var published, unpublished int
+	_ = s.Pool().QueryRow(ctx, `SELECT count(*) FILTER (WHERE published_at IS NOT NULL),
+		count(*) FILTER (WHERE published_at IS NULL) FROM ingestion.outbox`).Scan(&published, &unpublished)
+	if published != 1 || unpublished != 1 {
+		t.Fatalf("after prune: published=%d unpublished=%d, want 1 and 1", published, unpublished)
+	}
+}
+
 func TestCompaniesScheduling(t *testing.T) {
 	s := testStore(t)
 	ctx := context.Background()

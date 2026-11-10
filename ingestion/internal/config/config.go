@@ -29,9 +29,10 @@ type Config struct {
 	RequestsPerSec float64
 	UserAgent      string
 
-	RelayEnabled  bool
-	RelayInterval time.Duration
-	RelayBatch    int
+	RelayEnabled    bool
+	RelayInterval   time.Duration
+	RelayBatch      int
+	OutboxRetention time.Duration // published rows older than this are deleted
 }
 
 func Load() (Config, error) {
@@ -97,6 +98,7 @@ func Load() (Config, error) {
 		RelayEnabled:     boolean("RELAY_ENABLED", true),
 		RelayInterval:    dur("RELAY_INTERVAL", time.Second),
 		RelayBatch:       num("RELAY_BATCH", 200),
+		OutboxRetention:  dur("OUTBOX_RETENTION", 7*24*time.Hour),
 	}
 	rps, err := strconv.ParseFloat(str("HTTP_REQUESTS_PER_SEC", "1"), 64)
 	if err != nil || rps <= 0 {

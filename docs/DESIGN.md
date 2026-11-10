@@ -309,9 +309,10 @@ INTRO → QUESTION → ANSWERING ⇄ FOLLOW_UP / HINT → TIME_CHECK → (NEXT_Q
 ```sql
 -- schema: ingestion
 companies(id, name, ats_type, board_token, tier, last_synced_at, sync_fail_count)
-jobs(id, company_id, source, external_id, title, location, level, role_category, url,
-     status, first_seen_at, last_seen_at, last_checked_at, closed_at, miss_count,
-     UNIQUE(source, external_id))
+jobs(id, company_id, external_id, title, location, department, url, status, content_hash,
+     current_version, miss_count, first_seen_at, last_seen_at, last_checked_at, closed_at,
+     UNIQUE(company_id, external_id))   -- 外部 ID 按看板命名空间，故按公司唯一（P1 实现）
+sync_runs(id, company_id, trigger, status, started_at, finished_at, fetched, created, updated, ...)
 job_versions(id, job_id, content_hash, description_text, description_html, captured_at)
 outbox(id, aggregate_type, aggregate_id, event_type, payload jsonb, created_at, published_at)
 
@@ -455,7 +456,7 @@ skillradar/
 | 阶段 | 内容 | 完成标准 |
 |---|---|---|
 | **P0 骨架** | monorepo、Compose（Postgres / Redis / Redpanda / SeaweedFS）、各服务 hello world + 健康检查、CI | `docker compose up` 全绿；PR 自动跑测试 |
-| **P1 采集** | Greenhouse / Lever / Ashby connectors、版本化、软删除、outbox、调度、分布式锁 | 稳定追踪 100+ 公司，每日自动同步，变更事件可见 |
+| **P1 采集** ✅ | Greenhouse / Lever / Ashby connectors、版本化、软删除、outbox、调度、分布式锁 | 稳定追踪 100+ 公司，每日自动同步，变更事件可见（已完成：45 家公司、约 1.07 万岗位、二次同步 0 误判；公司名单待扩充到 100+） |
 | **P2 技能引擎** | 技能本体、Aho-Corasick、要求级别、LLM 兜底、候选审核、标注集评估 | 报告 P/R/F1；LLM 调用占比 |
 | **P3 趋势** | 周度聚合、增长/新兴、共现、公司画像、GraphQL、前端看板 | 能回答“近 8 周增长最快的技能” |
 | **P4 个人层** | 认证、简历解析、优先级、关注列表、投递看板、SSE 通知、JD diff | 走通“上传简历 → 优先级 → JD 变更通知” |

@@ -8,7 +8,7 @@ Job-market intelligence and interview prep for tech job seekers. SkillRadar cont
 4. **What does a company's OA cover, and how should I practice?** (verified AI-generated problems + sandboxed judge)
 5. **How does a company interview, and how am I doing?** (company-style mock interviews + calibrated evaluation)
 
-> Status: **P0 – skeleton** (all services boot, report health, and are tested in CI). See the [design doc](docs/DESIGN.md) for the full plan and milestones.
+> Status: **P1 – ingestion** done: 45 companies across Greenhouse / Lever / Ashby, ~10.7k postings, versioned and streamed to Kafka. See the [design doc](docs/DESIGN.md) for the full plan and milestones.
 
 ## Architecture
 
@@ -58,11 +58,32 @@ Copy `.env.example` to `.env` to change ports or credentials; every value has a 
 
 > **Windows note:** if `JAVA_HOME` points at an older JDK, Maven will fail with "release version 25 not supported". Point `JAVA_HOME` at JDK 25 for this project.
 
+## Ingestion (P1)
+
+`ingestion` keeps a versioned copy of every posting on the boards listed in [`data/companies.csv`](data/companies.csv).
+
+- **Connectors** for Greenhouse, Lever and Ashby (adapter pattern) on a polite HTTP client: per-host token bucket (1 req/s), retries with jittered exponential backoff, `Retry-After`, body size cap.
+- **Change detection**: HTML → stable plain text → SHA-256 content hash. A new hash creates a new row in `job_versions`; formatting-only changes do not.
+- **Lifecycle**: new → `job.created`; edited → `job.updated`; missing on 3 consecutive syncs → `CLOSED` + `job.closed` (soft delete); listed again → `job.reopened`. An empty listing while ≥3 jobs are open is treated as an anomaly and closes nothing.
+- **Transactional outbox**: job rows, versions and events are written in one transaction; a relay publishes them to Kafka topic `jobs.changed` (keyed by job ID → per-job ordering, at-least-once).
+- **Scheduling**: tiers `hot` 2h / `normal` 24h / `cold` 72h with ±10% jitter; failures back off exponentially; boards quiet for 30 days drop to `cold` and come back on change. A Redis lock (token + Lua compare-and-delete) plus a Postgres row lock prevent concurrent syncs of one company.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /v1/stats` | Totals: companies, open/closed jobs, versions, pending outbox |
+| `GET /v1/companies` | Companies with sync status and open-job counts |
+| `POST /v1/companies/{id}/sync` | Sync now (`409` if already running) |
+| `GET /v1/jobs?q=&status=&company_id=&limit=&offset=` | Search postings |
+| `GET /v1/jobs/{id}` · `/versions` | Current text · full version history |
+| `POST /v1/jobs/{id}/refresh` | Re-check one posting (a direct 404 closes it) |
+
+CLI: `ingestion migrate`, `ingestion seed data/companies.csv`. Main settings (env): `SYNC_WORKERS`, `SCHEDULER_TICK`, `SYNC_INTERVAL_{HOT,NORMAL,COLD}`, `CLOSE_AFTER_MISSES`, `HTTP_REQUESTS_PER_SEC`, `SCHEDULER_ENABLED`, `RELAY_ENABLED` — see [`internal/config`](ingestion/internal/config/config.go).
+
 ## Tests
 
 | Service | Command |
 |---|---|
-| Go services | `go vet ./... && go test ./...` (in `ingestion/` or `judge/`) |
+| Go services | `go vet ./... && go test ./...` (in `ingestion/` or `judge/`). Store integration tests need `TEST_DATABASE_URL=postgres://skillradar:skillradar@localhost:5432/skillradar_test?sslmode=disable` (the name must end in `_test`; created by `deploy/compose/initdb`) |
 | core-api | `./mvnw verify` |
 | Python services | `uv run ruff check . && uv run pytest` |
 | web | `npm run lint && npm test && npm run build` |

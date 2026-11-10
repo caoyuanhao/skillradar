@@ -23,14 +23,27 @@ jobs:
     defaults:
       run:
         working-directory: ${{ matrix.service }}
+    services:
+      # Integration tests (e.g. ingestion/internal/store) run against this.
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16-trixie
+        env:
+          POSTGRES_USER: skillradar
+          POSTGRES_PASSWORD: skillradar
+          POSTGRES_DB: skillradar_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U skillradar -d skillradar_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://skillradar:skillradar@localhost:5432/skillradar_test?sslmode=disable
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: ${{ matrix.service }}/go.mod
-          # No third-party modules yet (no go.sum). Turn on once P1 adds deps:
-          #   cache-dependency-path: ${{ matrix.service }}/go.sum
-          cache: false
+          # go.mod (not go.sum): judge has no third-party deps yet, so no go.sum.
+          cache-dependency-path: ${{ matrix.service }}/go.mod
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...

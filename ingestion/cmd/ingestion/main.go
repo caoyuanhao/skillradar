@@ -1,72 +1,222 @@
-// Command ingestion runs the job-posting ingestion service.
+// Command ingestion collects and versions job postings from public ATS boards.
 //
-// P0: HTTP health/readiness only. P1 adds connectors, the sync scheduler,
-// versioning and the outbox relay (docs/DESIGN.md §4 ①).
+//	ingestion            run the service (HTTP API, scheduler, outbox relay)
+//	ingestion migrate    apply database migrations and exit
+//	ingestion seed FILE  upsert companies from a CSV file and exit
+//
+// See docs/DESIGN.md §4 ①.
 package main
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"skillradar/ingestion/internal/api"
+	"skillradar/ingestion/internal/config"
+	"skillradar/ingestion/internal/connector"
+	"skillradar/ingestion/internal/db"
+	"skillradar/ingestion/internal/diff"
+	"skillradar/ingestion/internal/lock"
+	"skillradar/ingestion/internal/outbox"
+	"skillradar/ingestion/internal/scheduler"
+	"skillradar/ingestion/internal/seed"
 	"skillradar/ingestion/internal/server"
+	"skillradar/ingestion/internal/store"
+	"skillradar/ingestion/internal/syncer"
 )
 
 // version is overridden at build time: -ldflags "-X main.version=..."
 var version = "dev"
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel()}))
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel(os.Getenv("LOG_LEVEL"))}))
 	slog.SetDefault(logger)
-
-	checkers, err := server.Checkers(os.Getenv("DATABASE_URL"), os.Getenv("REDIS_URL"), os.Getenv("KAFKA_BROKERS"))
-	if err != nil {
-		logger.Error("invalid dependency configuration", "err", err)
-		os.Exit(1)
-	}
-
-	addr := ":" + envOr("PORT", "8081")
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           server.NewMux("ingestion", version, checkers),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	var err error
+	switch cmd {
+	case "serve":
+		err = serve(ctx, logger)
+	case "migrate":
+		err = withPool(ctx, func(*store.Store) error { return nil })
+	case "seed":
+		if len(os.Args) < 3 {
+			err = errors.New("usage: ingestion seed FILE")
+			break
+		}
+		err = withPool(ctx, func(s *store.Store) error { return seedCompanies(ctx, s, os.Args[2], logger) })
+	case "version":
+		fmt.Println(version)
+	default:
+		err = fmt.Errorf("unknown command %q (want serve | migrate | seed FILE | version)", cmd)
+	}
+	if err != nil {
+		logger.Error("ingestion failed", "cmd", cmd, "err", err)
+		os.Exit(1)
+	}
+}
+
+// withPool opens the database, applies migrations and runs fn.
+func withPool(ctx context.Context, fn func(*store.Store) error) error {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		return errors.New("DATABASE_URL is required")
+	}
+	pool, err := db.Open(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	return fn(store.New(pool))
+}
+
+func seedCompanies(ctx context.Context, s *store.Store, path string, log *slog.Logger) error {
+	seeds, err := seed.LoadFile(path)
+	if err != nil {
+		return fmt.Errorf("seed %s: %w", path, err)
+	}
+	n, err := s.UpsertCompanies(ctx, seeds)
+	if err != nil {
+		return err
+	}
+	log.Info("companies seeded", "file", path, "rows", len(seeds), "inserted", n)
+	return nil
+}
+
+func serve(ctx context.Context, log *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	st := store.New(pool)
+	if cfg.SeedFile != "" {
+		if err := seedCompanies(ctx, st, cfg.SeedFile, log); err != nil {
+			return err
+		}
+	}
+
+	ropt, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		return fmt.Errorf("REDIS_URL: %w", err)
+	}
+	rdb := redis.NewClient(ropt)
+	defer rdb.Close()
+
+	checkers := []server.Checker{
+		server.FuncChecker{Label: "postgres", Fn: pool.Ping},
+		server.FuncChecker{Label: "redis", Fn: func(ctx context.Context) error { return rdb.Ping(ctx).Err() }},
+	}
+
+	var kafka *kgo.Client
+	if cfg.RelayEnabled {
+		kafka, err = kgo.NewClient(kgo.SeedBrokers(cfg.KafkaBrokers...), kgo.ProducerLinger(20*time.Millisecond))
+		if err != nil {
+			return fmt.Errorf("kafka client: %w", err)
+		}
+		defer kafka.Close()
+		if err := retry(ctx, 15, 2*time.Second, func() error {
+			return outbox.EnsureTopic(ctx, kafka, cfg.JobsTopic, 3)
+		}); err != nil {
+			return fmt.Errorf("ensure topic %s: %w", cfg.JobsTopic, err)
+		}
+		checkers = append(checkers, server.FuncChecker{Label: "kafka", Fn: kafka.Ping})
+	}
+
+	httpCfg := connector.DefaultHTTPClientConfig()
+	httpCfg.UserAgent, httpCfg.RequestsPerSec = cfg.UserAgent, cfg.RequestsPerSec
+	opts := diff.DefaultOptions()
+	opts.CloseAfter = cfg.CloseAfterMisses
+
+	sy := &syncer.Syncer{Store: st, Connectors: connector.Default(connector.NewHTTPClient(httpCfg)), Options: opts, Log: log}
+	policy := scheduler.DefaultPolicy()
+	policy.Intervals = map[string]time.Duration{"hot": cfg.HotInterval, "normal": cfg.NormalInterval, "cold": cfg.ColdInterval}
+	sched := &scheduler.Scheduler{Store: st, Syncer: sy, Locker: lock.New(rdb), Policy: policy,
+		Workers: cfg.Workers, Tick: cfg.Tick, LockTTL: 15 * time.Minute, Log: log}
+
+	mux := server.NewMux("ingestion", version, checkers)
+	(&api.API{Store: st, Syncer: sy, Trigger: sched, Log: log}).Register(mux)
+	srv := &http.Server{Addr: ":" + cfg.Port, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+
+	var wg sync.WaitGroup
+	if cfg.SchedulerEnabled {
+		wg.Go(func() { sched.Run(ctx) })
+	}
+	if cfg.RelayEnabled {
+		relay := &outbox.Relay{Source: st, Client: kafka, Topic: cfg.JobsTopic, Batch: cfg.RelayBatch,
+			Interval: cfg.RelayInterval, Log: log}
+		wg.Go(func() { relay.Run(ctx) })
+	}
+
+	errc := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", addr, "version", version)
+		log.Info("listening", "addr", srv.Addr, "version", version,
+			"scheduler", cfg.SchedulerEnabled, "relay", cfg.RelayEnabled)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("server failed", "err", err)
-			stop()
+			errc <- err
 		}
 	}()
 
-	<-ctx.Done()
-	logger.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	select {
+	case <-ctx.Done():
+	case err = <-errc:
+	}
+	log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		logger.Error("graceful shutdown failed", "err", err)
-	}
+	_ = srv.Shutdown(shutdownCtx)
+	wg.Wait() // scheduler finishes in-flight syncs, relay stops polling
+	return err
 }
 
-func envOr(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+func retry(ctx context.Context, attempts int, wait time.Duration, fn func() error) error {
+	var err error
+	for i := range attempts {
+		if err = fn(); err == nil {
+			return nil
+		}
+		if i < attempts-1 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(wait):
+			}
+		}
 	}
-	return def
+	return err
 }
 
-func logLevel() slog.Level {
+func logLevel(s string) slog.Level {
 	var l slog.Level
-	if err := l.UnmarshalText([]byte(envOr("LOG_LEVEL", "info"))); err != nil {
+	if err := l.UnmarshalText([]byte(s)); err != nil {
 		return slog.LevelInfo
 	}
 	return l

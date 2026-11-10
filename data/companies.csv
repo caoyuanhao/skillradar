@@ -1,0 +1,49 @@
+# Companies tracked by ingestion. Format: name,ats,board_token[,tier]
+# Every board below was verified to return postings on 2026-11-09.
+# Tiers: hot (2h) / normal (24h, default) / cold (72h). Normal<->cold adapts automatically.
+name,ats,board_token,tier
+Affirm,greenhouse,affirm
+Airbnb,greenhouse,airbnb
+Anthropic,greenhouse,anthropic
+Asana,greenhouse,asana
+Brex,greenhouse,brex
+Chime,greenhouse,chime
+Cloudflare,greenhouse,cloudflare
+Coinbase,greenhouse,coinbase
+Databricks,greenhouse,databricks
+Datadog,greenhouse,datadog
+Discord,greenhouse,discord
+Dropbox,greenhouse,dropbox
+Duolingo,greenhouse,duolingo
+Elastic,greenhouse,elastic
+Figma,greenhouse,figma
+GitLab,greenhouse,gitlab
+Instacart,greenhouse,instacart
+Lyft,greenhouse,lyft
+MongoDB,greenhouse,mongodb
+Okta,greenhouse,okta
+Pinterest,greenhouse,pinterest
+Reddit,greenhouse,reddit
+Robinhood,greenhouse,robinhood
+Samsara,greenhouse,samsara
+Scale AI,greenhouse,scaleai
+Squarespace,greenhouse,squarespace
+Stripe,greenhouse,stripe
+Toast,greenhouse,toast
+Twilio,greenhouse,twilio
+Verkada,greenhouse,verkada
+Palantir,lever,palantir
+Ro,lever,ro
+Spotify,lever,spotify
+Zoox,lever,zoox
+ClickUp,ashby,clickup
+Cursor,ashby,cursor
+Linear,ashby,linear
+Notion,ashby,notion
+OpenAI,ashby,openai
+Perplexity,ashby,perplexity
+PostHog,ashby,posthog
+Ramp,ashby,ramp
+Replit,ashby,replit
+Snowflake,ashby,snowflake
+Supabase,ashby,supabase

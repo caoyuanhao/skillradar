@@ -40,6 +40,9 @@ coverage/
 *.tfstate
 *.tfstate.*
 
+# local run logs
+*.log
+
 # data (large / private)
 data/raw/
 data/private/

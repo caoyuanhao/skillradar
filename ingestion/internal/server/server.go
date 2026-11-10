@@ -19,8 +19,17 @@ type Checker interface {
 	Check(ctx context.Context) error
 }
 
-// TCPChecker verifies a dependency is reachable on the network. It is the
-// P0 readiness probe; real client pings replace it once clients exist.
+// FuncChecker adapts a client's ping function (pgx, go-redis, franz-go).
+type FuncChecker struct {
+	Label string
+	Fn    func(ctx context.Context) error
+}
+
+func (c FuncChecker) Name() string                    { return c.Label }
+func (c FuncChecker) Check(ctx context.Context) error { return c.Fn(ctx) }
+
+// TCPChecker verifies a dependency is reachable on the network. Used where
+// no client exists yet; real client pings (FuncChecker) are preferred.
 type TCPChecker struct {
 	Label string
 	Addr  string

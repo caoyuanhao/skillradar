@@ -1,0 +1,129 @@
+// Package api exposes ingestion's internal HTTP API (consumed by core-api
+// and used for operations). It is not meant to be public-facing.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"skillradar/ingestion/internal/store"
+	"skillradar/ingestion/internal/syncer"
+)
+
+// Trigger runs an immediate company sync (implemented by the scheduler).
+type Trigger interface {
+	SyncNow(ctx context.Context, c store.Company) (store.SyncStats, bool, error)
+}
+
+type API struct {
+	Store   *store.Store
+	Syncer  *syncer.Syncer
+	Trigger Trigger
+	Log     *slog.Logger
+}
+
+func (a *API) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/stats", a.stats)
+	mux.HandleFunc("GET /v1/companies", a.listCompanies)
+	mux.HandleFunc("POST /v1/companies/{id}/sync", a.syncCompany)
+	mux.HandleFunc("GET /v1/jobs", a.listJobs)
+	mux.HandleFunc("GET /v1/jobs/{id}", a.getJob)
+	mux.HandleFunc("GET /v1/jobs/{id}/versions", a.listVersions)
+	mux.HandleFunc("POST /v1/jobs/{id}/refresh", a.refreshJob)
+}
+
+func (a *API) stats(w http.ResponseWriter, r *http.Request) {
+	st, err := a.Store.Stats(r.Context())
+	a.reply(w, st, err)
+}
+
+func (a *API) listCompanies(w http.ResponseWriter, r *http.Request) {
+	cs, err := a.Store.ListCompanies(r.Context())
+	a.reply(w, map[string]any{"companies": cs, "count": len(cs)}, err)
+}
+
+func (a *API) syncCompany(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	c, err := a.Store.GetCompany(r.Context(), id)
+	if err != nil {
+		a.reply(w, nil, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	stats, ran, err := a.Trigger.SyncNow(ctx, c)
+	if err == nil && !ran {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "sync already running for this company"})
+		return
+	}
+	a.reply(w, stats, err)
+}
+
+func (a *API) listJobs(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := store.JobFilter{Status: q.Get("status"), Query: q.Get("q")}
+	f.CompanyID, _ = strconv.ParseInt(q.Get("company_id"), 10, 64)
+	f.Limit, _ = strconv.Atoi(q.Get("limit"))
+	f.Offset, _ = strconv.Atoi(q.Get("offset"))
+	jobs, total, err := a.Store.ListJobs(r.Context(), f)
+	a.reply(w, map[string]any{"jobs": jobs, "total": total}, err)
+}
+
+func (a *API) getJob(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		j, err := a.Store.GetJob(r.Context(), id)
+		a.reply(w, j, err)
+	}
+}
+
+func (a *API) listVersions(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		vs, err := a.Store.ListVersions(r.Context(), id)
+		if err == nil && len(vs) == 0 {
+			err = store.ErrNotFound
+		}
+		a.reply(w, map[string]any{"versions": vs}, err)
+	}
+}
+
+func (a *API) refreshJob(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		stats, err := a.Syncer.RefreshJob(r.Context(), id)
+		a.reply(w, stats, err)
+	}
+}
+
+func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid id"})
+		return 0, false
+	}
+	return id, true
+}
+
+func (a *API) reply(w http.ResponseWriter, v any, err error) {
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, v)
+	case errors.Is(err, store.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+	default:
+		a.Log.Error("api error", "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}

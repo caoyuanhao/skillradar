@@ -1,0 +1,146 @@
+// Package store is the Postgres persistence layer for ingestion.
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var ErrNotFound = errors.New("not found")
+
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
+
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }
+
+type Company struct {
+	ID                  int64      `json:"id"`
+	Name                string     `json:"name"`
+	ATS                 string     `json:"ats"`
+	BoardToken          string     `json:"board_token"`
+	Tier                string     `json:"tier"`
+	Active              bool       `json:"active"`
+	NextSyncAt          time.Time  `json:"next_sync_at"`
+	LastSyncedAt        *time.Time `json:"last_synced_at"`
+	LastSuccessAt       *time.Time `json:"last_success_at"`
+	LastChangeAt        *time.Time `json:"last_change_at"`
+	ConsecutiveFailures int        `json:"consecutive_failures"`
+	LastError           *string    `json:"last_error"`
+	CreatedAt           time.Time  `json:"created_at"`
+	OpenJobs            int        `json:"open_jobs"`
+}
+
+const companyCols = `c.id, c.name, c.ats, c.board_token, c.tier, c.active, c.next_sync_at,
+	c.last_synced_at, c.last_success_at, c.last_change_at, c.consecutive_failures,
+	c.last_error, c.created_at,
+	(SELECT count(*) FROM ingestion.jobs j WHERE j.company_id = c.id AND j.status = 'OPEN')`
+
+func scanCompany(row pgx.Row) (Company, error) {
+	var c Company
+	err := row.Scan(&c.ID, &c.Name, &c.ATS, &c.BoardToken, &c.Tier, &c.Active, &c.NextSyncAt,
+		&c.LastSyncedAt, &c.LastSuccessAt, &c.LastChangeAt, &c.ConsecutiveFailures,
+		&c.LastError, &c.CreatedAt, &c.OpenJobs)
+	return c, err
+}
+
+// CompanySeed is one row of the seed file.
+type CompanySeed struct {
+	Name       string
+	ATS        string
+	BoardToken string
+	Tier       string
+}
+
+// UpsertCompanies inserts new companies and refreshes names of known ones.
+// Tier and schedule of existing companies are never overwritten.
+func (s *Store) UpsertCompanies(ctx context.Context, seeds []CompanySeed) (inserted int, err error) {
+	batch := &pgx.Batch{}
+	for _, sd := range seeds {
+		tier := sd.Tier
+		if tier == "" {
+			tier = "normal"
+		}
+		batch.Queue(`INSERT INTO ingestion.companies (name, ats, board_token, tier)
+			VALUES ($1, $2, $3, $4)
+			ON CONFLICT (ats, board_token) DO UPDATE SET name = EXCLUDED.name
+			RETURNING (xmax = 0)`, sd.Name, sd.ATS, sd.BoardToken, tier)
+	}
+	br := s.pool.SendBatch(ctx, batch)
+	defer br.Close()
+	for _, sd := range seeds {
+		var isNew bool
+		if err := br.QueryRow().Scan(&isNew); err != nil {
+			return inserted, fmt.Errorf("upsert %s/%s: %w", sd.ATS, sd.BoardToken, err)
+		}
+		if isNew {
+			inserted++
+		}
+	}
+	return inserted, nil
+}
+
+func (s *Store) ListCompanies(ctx context.Context) ([]Company, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+companyCols+` FROM ingestion.companies c ORDER BY c.name`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Company, error) { return scanCompany(r) })
+}
+
+func (s *Store) GetCompany(ctx context.Context, id int64) (Company, error) {
+	c, err := scanCompany(s.pool.QueryRow(ctx, `SELECT `+companyCols+` FROM ingestion.companies c WHERE c.id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	return c, err
+}
+
+// DueCompanies returns active companies whose next sync time has passed,
+// most overdue first.
+func (s *Store) DueCompanies(ctx context.Context, now time.Time, limit int) ([]Company, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+companyCols+` FROM ingestion.companies c
+		WHERE c.active AND c.next_sync_at <= $1 ORDER BY c.next_sync_at LIMIT $2`, now, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Company, error) { return scanCompany(r) })
+}
+
+// ScheduleNext sets when the company is synced next and (optionally) its tier.
+func (s *Store) ScheduleNext(ctx context.Context, id int64, next time.Time, tier string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE ingestion.companies
+		SET next_sync_at = $2, tier = COALESCE(NULLIF($3, ''), tier) WHERE id = $1`, id, next, tier)
+	return err
+}
+
+// RecordFailure stores a failed sync attempt and pushes the next attempt out.
+func (s *Store) RecordFailure(ctx context.Context, id int64, trigger string, started, now time.Time, syncErr error, next time.Time) error {
+	msg := syncErr.Error()
+	if len(msg) > 1000 {
+		msg = msg[:1000]
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+	if _, err := tx.Exec(ctx, `UPDATE ingestion.companies SET last_synced_at = $2,
+		consecutive_failures = consecutive_failures + 1, last_error = $3, next_sync_at = $4 WHERE id = $1`,
+		id, now, msg, next); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO ingestion.sync_runs
+		(company_id, trigger, status, started_at, finished_at, detail) VALUES ($1, $2, 'error', $3, $4, $5)`,
+		id, trigger, started, now, msg); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

@@ -124,6 +124,9 @@ services:
     environment:
       <<: *app-env
       PORT: "8081"
+      SEED_FILE: /data/companies.csv
+    volumes:
+      - ../../data:/data:ro
     ports: ["${INGESTION_PORT:-8081}:8081"]
     depends_on:
       postgres: { condition: service_healthy }

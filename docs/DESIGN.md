@@ -1,0 +1,525 @@
+# SkillRadar 设计文档
+
+> 版本：v0.1（2026-11-08）　状态：草案，边做边更新
+
+## 0. 概述
+
+**一句话定位**：面向技术岗求职者的全流程情报与备战平台——从公司招聘页持续采集并版本化 JD，回答：
+
+1. **市场要什么技能、在怎么变？**（技能情报）
+2. **我离目标岗位差多少、先学什么？**（个人差距与学习优先级）
+3. **我关注的岗位发生了什么变化？**（JD 变更追踪）
+4. **目标公司的 OA 考什么、我怎么练？**（OA 备战 + 生成题 + 判题）
+5. **目标公司怎么面试、我练得怎么样？**（面试情报 + 模拟面试 + 评估）
+
+**定位边界**：不是招聘/投递平台（Handshake / LinkedIn 负责投递入口），而是求职者侧的**数据层 + 决策层 + 训练层**，与现有平台互补。
+
+### 0.1 设计原则
+
+- **数据合规优先**：只用公开 API、官方资料与用户自愿上报；不抓取禁止抓取的网站；不收集/传播 OA 与面试原题。
+- **结构化优先于自由文本**：画像、技能、评分全部落成结构化字段，LLM 只做抽取/生成，数字永远来自查询。
+- **LLM 输出必须可验证**：生成的题目要通过对拍；评分要引用证据并做一致性校验。
+- **只做练习，不做作弊**：明确不提供真实面试/OA 中的实时辅助功能。
+- **规则优先、LLM 兜底**：能用确定性算法解决的不调用 LLM，控制成本与可解释性。
+
+---
+
+## 1. 用户与核心场景
+
+**目标用户**：CS 学生 / 新毕业生 / 转码求职者（首个用户：作者本人）。
+
+| 场景 | 用户动作 | 系统产出 |
+|---|---|---|
+| 了解市场 | 选岗位方向、地点、级别 | 技能热度、增长、新兴技能、共现图、公司技术栈画像 |
+| 评估自己 | 上传简历 | 技能识别、按市场加权的学习优先级 |
+| 跟踪岗位 | 关注公司/岗位、标记投递 | JD 变更/下架通知、新旧 diff、投递时 JD 快照 |
+| 准备 OA | 录入 OA 截止日期 | 公司 OA 画像、掌握度、每日计划、生成同类题、在线判题、模拟考 |
+| 准备面试 | 录入面试日期 | 面试风格画像、模拟面试（文字/语音）、评分报告、故事库补缺 |
+| 统一视图 | 打开公司准备度面板 | 技能/OA/面试三项准备度 + 今日计划 + JD 动态 |
+| AI 入口 | 自然语言提问 / 在 Claude 中通过 MCP 查询 | 基于真实数据的回答与计划 |
+
+---
+
+## 2. 模块总览
+
+| # | 模块 | 核心职责 | 主要服务 |
+|---|---|---|---|
+| ① | 采集与版本化 | 多源 Connector、增量同步、diff、版本、软删除 | ingestion (Go) |
+| ② | 技能抽取与归一化 | 技能本体、Aho-Corasick、LLM 兜底、新兴技能发现 | ingestion (Go) + analytics (Py) |
+| ③ | 趋势分析 | 周度聚合、增长/新兴、共现图、公司画像、JD 变更分析 | analytics (Py) |
+| ④ | 个人层 | 用户、简历解析、学习优先级、关注列表、投递看板、通知 | core-api (Java) + analytics |
+| ⑤ | AI 接口 | Agent、MCP Server、每周市场周报 | analytics (Py) |
+| ⑥ | OA 备战 | OA 画像、掌握度、学习排程、题目生成+对拍、判题沙箱、模拟考 | core-api + analytics + judge (Go) |
+| ⑦ | 面试情报与模拟 | 面试风格画像、面试官 Agent、评分 Agent、故事库、语音模式、系统设计 | interview (Py) + core-api |
+| ⑧ | 准备度面板 | 按公司汇总 ①④⑥⑦，生成今日计划 | core-api + web |
+
+---
+
+## 3. 架构
+
+```
+                         Web (React + TypeScript + Vite)
+          看板 / 共现图 / 准备度面板 / 代码编辑器 / 模拟面试 / 白板
+                │ REST + GraphQL            │ SSE            │ WebSocket (面试/语音)
+                ▼                           ▼                ▼
+┌──────────────────────── core-api (Java 21+ / Spring Boot) ─────────────────────────┐
+│ Auth(JWT) · 用户/简历 · 关注列表 · 投递看板 · 通知(SSE) · OA/面试日程 · 准备度聚合   │
+│ GraphQL(趋势查询) · 学习排程 · API 网关职责（限流、鉴权）                            │
+└──────┬───────────────────────────┬─────────────────────────────┬───────────────────┘
+       │ REST                      │ REST                        │ REST/WS
+       ▼                           ▼                             ▼
+ analytics (Py/FastAPI)      judge (Go)                    interview (Py/FastAPI)
+ ├ 技能 LLM 兜底抽取         ├ 提交队列消费者               ├ 面试官 Agent（状态机）
+ ├ 周度聚合/共现(批处理)      ├ Docker 沙箱执行              ├ 评分 Agent（rubric）
+ ├ 简历解析、学习优先级       ├ 多语言 Py/Java/C++           ├ 故事库
+ ├ 题目生成+对拍验证流水线    └ 结果回写                     └ 语音：ASR/TTS/VAD 流式
+ ├ 掌握度(Elo)/SM-2
+ └ Agent / MCP / 周报                 ▲
+       ▲                              │
+       │ Kafka                         │ Kafka
+       │                               │
+ ingestion (Go)  ──────────────────────┘
+ ├ Connectors: Greenhouse / Lever / Ashby / Kaggle / 手动
+ ├ 调度（分级频率）+ Redis 分布式锁
+ ├ diff / 版本 / 软删除 / Outbox
+ └ Aho-Corasick 技能匹配
+
+ 存储：PostgreSQL 16（按服务分 schema；pgvector；预聚合表）· Redis（缓存/锁/限流/会话）
+       对象存储 S3（本地 SeaweedFS；简历、面试录音、生成题数据包）
+ 消息：Kafka 协议（本地 Redpanda 单节点，云上 MSK / Kafka）
+ 观测：OpenTelemetry → Prometheus + Grafana（+ Tempo/Jaeger 链路）
+ 部署：Docker Compose（本地）→ kind（K8s）→ AWS（Terraform：EKS 或 ECS + RDS + S3）
+ CI/CD：GitHub Actions（lint、test、build、镜像推送、部署）
+```
+
+### 3.1 服务划分理由
+
+| 服务 | 语言 | 理由 |
+|---|---|---|
+| ingestion | Go | 高并发 I/O、长时运行 worker、算法（Aho-Corasick）性能 |
+| judge | Go | 进程/容器编排、并发 worker pool、资源控制 |
+| core-api | Java / Spring Boot | 面向用户的业务、事务、鉴权、GraphQL，生态成熟 |
+| analytics | Python / FastAPI | 数据分析、ML、LLM 生态 |
+| interview | Python / FastAPI | 流式 LLM、ASR/TTS、WebSocket；与 analytics 分开以隔离延迟敏感负载 |
+| web | TypeScript / React | 前端 |
+
+### 3.2 技术栈（初定）
+
+| 类别 | 选型 |
+|---|---|
+| 前端 | React 18、TypeScript、Vite、TanStack Query、Recharts/ECharts、Cytoscape.js（共现图）、Monaco Editor（代码）、Excalidraw（系统设计白板） |
+| Java | Java 25、Spring Boot 4、Spring Security、Spring Data JPA、Flyway、Spring for GraphQL、Spring Kafka、JUnit 5、Testcontainers |
+| Go | 标准库 net/http、pgx、segmentio/kafka-go 或 franz-go、go-redis、testify |
+| Python | FastAPI、Pydantic、SQLAlchemy、Alembic、pandas/polars、scikit-learn、PyTorch（可选）、sentence-transformers、pytest |
+| LLM | 提供商抽象层（Claude 为默认），结构化输出（JSON schema），Prompt 版本化 |
+| 数据 | PostgreSQL 16 + pgvector、Redis 7、Kafka 协议（本地 Redpanda）、S3（本地 SeaweedFS；MinIO 已停止发布社区版镜像） |
+| 基础设施 | Docker Compose、kind、Helm（可选）、Terraform、GitHub Actions |
+| 观测 | OpenTelemetry、Prometheus、Grafana |
+
+---
+
+## 4. 模块详细设计
+
+### ① 采集与版本化
+
+**Connector 接口（适配器模式）**
+```go
+type Connector interface {
+    Source() string                               // "greenhouse" | "lever" | ...
+    ListJobs(ctx, company Company) ([]RawJob, error) // 返回该公司当前全部在招岗位
+    GetJob(ctx, company Company, externalID string) (*RawJob, error) // 单岗位刷新；404 → 已关闭
+}
+```
+
+**数据源**
+- Greenhouse：`https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true`
+- Lever：`https://api.lever.co/v0/postings/{company}?mode=json`
+- Ashby：`https://api.ashbyhq.com/posting-api/job-board/{company}`
+- Kaggle 历史数据集：一次性导入（冷启动、趋势回填）
+- 手动：用户粘贴 JD 文本/链接
+- 公司名单种子：GitHub 公开实习列表仓库 → 识别 ATS 类型与 board token
+
+**同步算法（每家公司）**
+1. 获取 Redis 分布式锁 `lock:sync:{company}`（防多副本重复同步）。
+2. 拉取全量在招列表；HTML 清洗 → 规范化文本 → `content_hash = sha256(norm_text)`。
+3. 与 DB 中 `status=OPEN` 的岗位对比：
+   - 新 ID → INSERT job + 首个 version，发 `job.created`
+   - hash 变化 → INSERT 新 version，发 `job.updated`
+   - 未返回 → `miss_count += 1`；`miss_count >= 3` → `status=CLOSED`，发 `job.closed`
+   - 再次出现 → `miss_count = 0`（若已关闭则重开，发 `job.reopened`）
+4. 所有写入与 outbox 记录在同一事务；relay 进程把 outbox 投递到 Kafka。
+5. 写入幂等：`ON CONFLICT (source, external_id)`。
+
+**调度分级**
+| 档位 | 条件 | 频率 |
+|---|---|---|
+| hot | 有用户关注/投递 | 1–2 小时 |
+| normal | 其他 | 24 小时 |
+| cold | 连续 30 天无变化 | 72 小时 |
+- 加随机抖动；全局限速（如 1 req/s/源）；失败指数退避；连续失败告警。
+- 懒刷新：用户打开岗位详情时若 `last_checked_at` 超过阈值，调用 `GetJob` 单独刷新。
+
+### ② 技能抽取与归一化
+
+**技能本体（taxonomy）**
+- `skills(canonical_name, category, parent_id)`，`skill_aliases(alias → skill_id)`
+- 初始约 500 个技能：手工 + 公开技能列表整理；类别如 Language / Framework / Cloud / Data / AI / Practice。
+- 层级：EKS → Kubernetes → Container Orchestration → Cloud。
+
+**抽取流水线**
+1. 分段：识别 Requirements / Preferred / Responsibilities 等段落标题。
+2. **Aho-Corasick**（自实现）一次扫描匹配全部别名；处理词边界、大小写、特殊符号（C++、C#、.NET、Node.js）。
+3. 消歧规则：如 "Go" 需要上下文（"Go/Golang"、与其他语言并列）才算语言；"R" 同理。
+4. 要求级别：所在段落 → REQUIRED / PREFERRED；无法判定交给 LLM。
+5. **LLM 兜底**：对段落中未匹配到的技术名词做结构化抽取 → 写入 `skill_candidates`（计数、首次出现时间）。
+6. 新兴技能审核：候选词出现次数超过阈值后进入审核队列，人工确认后并入本体（或作为别名）。
+7. 其他字段：经验年限、学历、签证 sponsorship 说明、薪资区间（正则 + LLM）。
+
+**评估**：人工标注 100+ JD 作为金标准集，报告 precision / recall / F1 与 LLM 调用占比；CI 中做回归测试。
+
+### ③ 趋势分析
+
+- **周度预聚合**（每晚批处理）：`skill_weekly_stats(week, skill_id, role, location, level, job_count, share)`
+  - 口径：以“该周内处于 OPEN 状态的岗位”为分母；支持 REQUIRED / ALL 两种口径。
+- **增长与新兴**：环比、8 周斜率；新兴 = 近 N 周首次出现且增长显著。
+- **共现图**：`skill_cooccurrence(week, a, b, count)`，计算 lift / PMI 以过滤高频噪声；前端力导向图。
+- **公司画像**：公司技术栈（技能分布）及随时间变化；招聘活跃度。
+- **JD 变更分析**：修改了哪些技能要求、岗位平均存活天数、关闭前的修改模式。
+- **样本偏差标注**：在 UI 中注明数据来源构成（ATS 类型、公司规模分布）。
+- 查询经 GraphQL 暴露，Redis 缓存热点查询。
+
+### ④ 个人层
+
+- **认证**：Spring Security + JWT（access + refresh）；后续可加 OAuth（Google / GitHub）。
+- **简历**：PDF 上传至对象存储 → 解析（文本抽取 + LLM 结构化：技能、项目、经历）→ Pydantic schema 校验 → 映射到技能本体 → 用户可手动修正。
+- **学习优先级**：
+  ```
+  priority(skill) = demand(skill | 目标岗位) × growth(skill) × ease(skill | 已会技能) × [用户未掌握]
+  ease = 与用户已会技能在共现图上的加权邻近度
+  ```
+- **关注列表**：公司 / 岗位；订阅 `job.updated` / `job.closed` / 匹配的新岗位。
+- **投递看板**：状态（想投 / 已投 / OA / 面试 / Offer / 拒绝），投递时保存 JD 快照；岗位状态与投递状态独立。
+- **通知**：Kafka 事件 → 通知服务 → SSE 推送 + 站内信；可扩展邮件。JD diff 视图。
+- **匹配推荐**（轻量）：简历向量 × JD 向量召回 + 技能重合度 + 意向过滤重排序。
+
+### ⑤ AI 接口
+
+- **Agent（工具调用）**：工具如 `get_skill_trends`、`get_company_profile`、`get_my_applications`、`get_my_gaps`、`get_oa_profile`、`create_study_plan`；系统提示要求数字只能来自工具结果。
+- **MCP Server**：把市场数据与（授权后的）个人数据以 MCP 工具暴露，供 Claude 等客户端使用；只读为主，鉴权用个人访问令牌。
+- **每周市场周报**：SQL 产出数据 → LLM 写摘要 → 校验所有数字均出现在数据中 → 推送。
+
+### ⑥ OA 备战
+
+**6a. OA 画像**（`oa_profiles`）
+- 字段：公司、岗位类型、平台、题量、时长、题型分布、难度分布、语言限制、样本数、来源、更新时间。
+- 来源：官方资料、平台公开格式、用户上报（只报标签：题型、难度、时长，不报题面）。
+- 用户上报可信度：去重、异常值检测、样本量显示；样本不足时用同类公司先验平滑（贝叶斯平均）。
+
+**6b. 题库**
+- 自建/生成题：完整存储（题面、标准解、暴力解、数据生成器、测试用例）。
+- 外部题：只存 LeetCode 题号、标题、标签、难度、链接，不存题面。
+- 题型标签体系与技能本体类似（数组/哈希、双指针、滑动窗口、二分、BFS/DFS、DP、贪心、堆、并查集、Trie、拓扑排序……）。
+- 题目 embedding 用于相似度去重与“相似题推荐”。
+
+**6c. 掌握度模型**
+- v1：按题型的加权正确率（难度、用时、是否看提示）。
+- v2：**Elo**——用户在每个题型上有 rating，题目有难度 rating，每次提交更新双方。
+- 复习：**SM-2** 间隔重复，以题为单位安排复习。
+- 导入：支持手动导入外部做题记录（CSV）。
+
+**6d. 学习排程**
+- 输入：多个 OA / 面试截止日期、每日可用时长、各公司画像、掌握度、复习队列。
+- 优先级：`Σ_公司 w_deadline × freq(题型 | 公司) × (1 − mastery) × difficulty_factor`
+- 求解：v1 贪心逐日分配；v2 整数规划（OR-Tools）带约束（每日时长、题型多样性、截止前一天安排模拟考）。
+- 计划随提交结果动态重排。
+
+**6e. 题目生成与验证流水线**
+```
+请求(题型, 难度, 公司风格, 语言)
+  → ① 生成：题面 + 约束 + 标准解 + 暴力解 + 随机数据生成器 + 若干手写边界用例
+  → ② 结构校验：JSON schema、约束完整性
+  → ③ 沙箱对拍：随机数据 × 200 组，标准解 vs 暴力解（小规模）输出一致
+  → ④ 性能校验：标准解在最大规模数据上满足时限；暴力解应超时（区分度）
+  → ⑤ LLM 审查：题意歧义、与已有题目相似度（embedding 阈值）
+  → 失败：携带错误信息重试（≤ 3 次）；成功：入库 + 打标签
+```
+- 指标：首次通过率、最终通过率、平均重试次数、单题成本、人工抽检合格率。
+- Prompt 版本化，指标按 Prompt 版本对比。
+
+**6f. 判题沙箱**
+- 提交 → core-api 写入 `submissions` → Kafka `judge.requests` → judge worker pool。
+- 执行：每次提交一个一次性容器；`--network none`、CPU / 内存 / pids / 时间限制、只读根文件系统、非 root 用户、seccomp profile、输出大小限制。
+- 语言：Python、Java、C++（预构建镜像，编译与运行分阶段计时）。
+- 结果：AC / WA / TLE / MLE / RE / CE，逐用例结果；回写并通过 SSE 推送。
+- 后续优化：容器池预热、gVisor / Firecracker 更强隔离（可选研究）。
+
+**6g. 模拟考**：按公司画像组卷（生成题 + 题库），限时、禁看提示，结束后出报告并更新掌握度。
+
+### ⑦ 面试情报与模拟面试
+
+**7a. 面试风格画像**（`interview_profiles`）
+- 结构化字段：流程（轮次、每轮类型、时长）、各类型考察重点、评估维度与权重、公司价值观列表、风格参数。
+- 风格参数：`hint_policy`（何时给提示）、`followup_depth`（追问层数）、`pace`、`strictness`、`communication_weight`。
+- 来源：官方面试指南、公开价值观（如 Amazon Leadership Principles）、工程博客、JD、用户结构化上报。
+
+**7b. 面试官 Agent（状态机驱动）**
+```
+INTRO → QUESTION → ANSWERING ⇄ FOLLOW_UP / HINT → TIME_CHECK → (NEXT_QUESTION | WRAP_UP) → CANDIDATE_QA → END
+```
+- 状态机在代码中，LLM 只负责在当前状态下生成话语与判断（如“回答是否充分”“是否需要提示”）。
+- 面试类型：
+  - **Coding**：Monaco 共享编辑器 + 判题沙箱；面试官可读当前代码，问复杂度、边界、测试。
+  - **Behavioral**：按公司价值观选题；STAR 追问（具体行动、个人贡献、量化结果）。
+  - **Resume deep dive**：RAG 检索用户简历与项目资料（可接 GitHub 仓库 README / 代码），追问技术取舍。
+  - **System design**：Excalidraw 白板 + 对话；阶段：需求澄清 → 估算 → 高层设计 → 深挖 → 权衡。
+- 题目来源：生成题、题库、按画像生成的行为问题，不使用泄露原题。
+
+**7c. 评分 Agent（与面试官分离）**
+- 面试结束后读取完整 transcript（及代码提交记录）独立评分。
+- Rubric：每维度 1–4 分 + 必须引用 transcript 原文作为证据 + 改进建议。
+- 校准：
+  - 一致性：同一 transcript 评分 5 次，报告方差。
+  - 准确性：人工标注 20–30 份 transcript，报告与人工评分的相关性 / 一致率。
+- 输出：报告 + 弱项写回学习排程（⑥d）与故事库待办（7d）。
+
+**7d. 故事库**
+- STAR 结构存储用户经历；自动映射到通用主题（冲突、失败、领导力、截止压力、影响力）与公司价值观。
+- 缺口检测：目标公司价值观中没有对应故事的项。
+- 针对不同公司生成不同侧重点的讲述提纲（不替用户编造经历）。
+
+**7e. 语音模式**
+- 浏览器麦克风 → WebSocket（或 WebRTC）音频流 → 流式 ASR → 面试官 Agent（流式输出）→ 流式 TTS → 播放。
+- VAD 判断话轮结束；支持打断（barge-in）；目标端到端延迟 < 1.5 s。
+- 延迟优化：流式全链路、Prompt 缓存、句级切分提前 TTS。
+- 录音与 transcript 加密存储，用户可随时删除；默认保留期可配置。
+
+### ⑧ 准备度面板
+
+- 每个（用户, 目标岗位）一张面板：技能匹配度、OA 准备度、面试准备度、JD 动态、倒计时、今日计划。
+- 准备度计算：
+  - 技能：目标 JD 必备技能覆盖率（加权）。
+  - OA：Σ 题型频率 × 掌握度。
+  - 面试：最近 N 次模拟面试各维度得分的加权平均 + 故事库覆盖率。
+- 今日计划：合并 ⑥d 排程与面试练习建议。
+
+---
+
+## 5. 数据模型（按服务 schema）
+
+```sql
+-- schema: ingestion
+companies(id, name, ats_type, board_token, tier, last_synced_at, sync_fail_count)
+jobs(id, company_id, source, external_id, title, location, level, role_category, url,
+     status, first_seen_at, last_seen_at, last_checked_at, closed_at, miss_count,
+     UNIQUE(source, external_id))
+job_versions(id, job_id, content_hash, description_text, description_html, captured_at)
+outbox(id, aggregate_type, aggregate_id, event_type, payload jsonb, created_at, published_at)
+
+-- schema: skills
+skills(id, canonical_name, category, parent_id)
+skill_aliases(alias, skill_id)
+job_skills(job_version_id, skill_id, requirement)            -- REQUIRED / PREFERRED
+job_attributes(job_version_id, min_years, degree, sponsorship, salary_min, salary_max)
+skill_candidates(term, count, first_seen_at, status)
+skill_weekly_stats(week, skill_id, role_category, location, level, job_count, share)
+skill_cooccurrence(week, skill_a, skill_b, count, lift)
+job_embeddings(job_version_id, embedding vector)
+
+-- schema: core
+users(id, email, password_hash, created_at)
+user_preferences(user_id, roles[], locations[], levels[])
+resumes(id, user_id, object_key, parsed jsonb, created_at)
+user_skills(user_id, skill_id, level, source)
+watchlist(user_id, target_type, target_id)
+applications(id, user_id, job_id, jd_snapshot, status, notes, oa_deadline, interview_at)
+notifications(id, user_id, type, payload, read_at, created_at)
+
+-- schema: practice
+problem_tags(id, name, parent_id)
+problems(id, origin, title, statement, constraints, difficulty, tags[], external_ref,
+         status, prompt_version, embedding vector)               -- origin: GENERATED / EXTERNAL_REF
+problem_assets(problem_id, ref_solution, brute_solution, generator, testcases_object_key)
+generation_runs(id, request jsonb, attempts, result, error_log, cost, created_at)
+submissions(id, user_id, problem_id, language, code, verdict, runtime_ms, memory_kb, created_at)
+mastery(user_id, tag_id, elo, attempts, updated_at)
+review_queue(user_id, problem_id, due_at, interval, ease_factor)  -- SM-2
+oa_profiles(id, company_id, role_category, platform, num_questions, duration_min,
+            tag_distribution jsonb, difficulty_distribution jsonb, sample_size, sources jsonb)
+oa_reports(id, user_id, company_id, role_category, payload jsonb, created_at)  -- 仅标签
+study_plans(id, user_id, generated_at, plan jsonb)
+
+-- schema: interview
+interview_profiles(id, company_id, role_category, rounds jsonb, dimensions jsonb,
+                   values jsonb, style jsonb, sample_size, sources jsonb)
+interview_reports_crowd(id, user_id, company_id, payload jsonb, created_at)   -- 仅结构化标签
+mock_sessions(id, user_id, profile_id, type, mode, state, started_at, ended_at)
+mock_turns(session_id, seq, speaker, text, audio_object_key, state, created_at)
+mock_evaluations(session_id, rubric_version, scores jsonb, evidence jsonb, suggestions jsonb)
+stories(id, user_id, title, situation, task, action, result, themes[], value_tags[])
+```
+
+---
+
+## 6. 事件（Kafka topics）
+
+| Topic | 生产者 | 消费者 | 用途 |
+|---|---|---|---|
+| `jobs.raw` | ingestion | ingestion（解析） | 原始 JD 进入处理 |
+| `jobs.changed` | ingestion（outbox relay） | analytics、core-api | created / updated / closed / reopened |
+| `skills.extracted` | ingestion / analytics | analytics | 触发 embedding、聚合增量 |
+| `judge.requests` | core-api / analytics | judge | 提交判题、对拍任务 |
+| `judge.results` | judge | core-api、analytics | 判题结果、掌握度更新 |
+| `notifications` | core-api | core-api（通知分发） | SSE / 邮件 |
+| `mock.completed` | interview | interview（评分）、core-api | 触发评分与计划更新 |
+
+事件 envelope：`{event_id, type, version, occurred_at, payload}`；消费者按 `event_id` 幂等。
+
+---
+
+## 7. API 概览（core-api 对外）
+
+| 资源 | 接口 |
+|---|---|
+| Auth | `POST /auth/register` `POST /auth/login` `POST /auth/refresh` |
+| 市场 | `POST /graphql`（趋势、共现、公司画像） |
+| 岗位 | `GET /jobs` `GET /jobs/{id}` `GET /jobs/{id}/versions` `GET /jobs/{id}/diff?from=&to=` |
+| 个人 | `POST /resumes` `GET /me/skills` `GET /me/priorities` `CRUD /watchlist` `CRUD /applications` |
+| 通知 | `GET /notifications/stream`（SSE） |
+| OA | `GET /oa-profiles/{company}` `POST /problems/generate` `POST /submissions` `GET /me/mastery` `GET /me/study-plan` `POST /mock-exams` |
+| 面试 | `GET /interview-profiles/{company}` `POST /mock-interviews` `WS /mock-interviews/{id}` `GET /mock-interviews/{id}/evaluation` `CRUD /stories` |
+| 面板 | `GET /me/readiness/{applicationId}` |
+
+---
+
+## 8. 安全、隐私与合规
+
+- **数据源**：只用公开 ATS API、官方资料、许可明确的数据集、用户自愿上报；限速；保留来源；不公开转发完整 JD。
+- **原题**：不抓取、不存储、不传播 OA / 面试原题；用户上报仅允许结构化标签，提交时提示并做文本长度/相似度过滤。
+- **用户数据**：密码 bcrypt / argon2；简历与录音加密存储（SSE-S3 / KMS）；支持导出与删除；最小权限访问。
+- **沙箱**：见 6f；判题服务独立网络、独立节点（部署时）。
+- **LLM**：PII 过滤后再发送；Prompt 注入防护（JD / 简历内容视为数据）；输出 schema 校验。
+- **用途声明**：仅用于练习；不提供实时面试 / OA 辅助。
+
+---
+
+## 9. 测试、评估与可观测性
+
+| 类别 | 内容 |
+|---|---|
+| 单元测试 | JUnit 5、pytest、Go testing、Vitest |
+| 集成测试 | Testcontainers（Postgres、Kafka、Redis） |
+| 契约 | OpenAPI 定义 + 生成客户端 |
+| 端到端 | Playwright（关键流程） |
+| 算法正确性 | Aho-Corasick、Elo、SM-2、排程算法的性质测试（property-based） |
+| ML/LLM 评估 | 技能抽取 P/R/F1；题目生成通过率；评分一致性与人工相关性；周报数字校验 |
+| 压测 | k6：判题吞吐、趋势查询 p95 |
+| 观测 | OpenTelemetry 全链路追踪；Prometheus 指标（同步成功率、队列积压、判题延迟、LLM token / 成本）；Grafana 面板；告警 |
+
+---
+
+## 10. 部署
+
+1. **本地**：`docker compose up` 启动全部依赖与服务。
+2. **K8s**：kind 集群；Deployment / Service / Ingress / HPA；ingestion 调度用 CronJob；judge 节点隔离。
+3. **云**：Terraform 管理 AWS（VPC、EKS 或 ECS、RDS PostgreSQL、ElastiCache、MSK 或自建 Kafka、S3、ECR）；演示结束可一键销毁。
+4. **CI/CD**：GitHub Actions —— PR：lint + test；main：构建镜像 → 推送 → 部署（环境审批）。
+
+---
+
+## 11. 仓库结构（monorepo）
+
+```
+skillradar/
+├─ docs/                 设计文档、ADR（架构决策记录）、评估报告
+├─ ingestion/            Go：connectors、sync、aho-corasick、outbox relay
+├─ judge/                Go：判题 worker、沙箱镜像
+├─ core-api/             Java：Spring Boot
+├─ analytics/            Python：技能、趋势、简历、OA、Agent、MCP
+├─ interview/            Python：面试官/评分 Agent、语音
+├─ web/                  React + TS
+├─ data/                 技能本体种子、公司名单种子、标注集
+├─ deploy/
+│  ├─ compose/           docker-compose.yml
+│  ├─ k8s/               manifests / helm
+│  └─ terraform/         AWS
+├─ .github/workflows/    CI/CD
+└─ README.md
+```
+
+---
+
+## 12. 里程碑
+
+> 每个里程碑结束：更新 README、补充评估数据、更新简历。
+
+| 阶段 | 内容 | 完成标准 |
+|---|---|---|
+| **P0 骨架** | monorepo、Compose（Postgres / Redis / Redpanda / SeaweedFS）、各服务 hello world + 健康检查、CI | `docker compose up` 全绿；PR 自动跑测试 |
+| **P1 采集** | Greenhouse / Lever / Ashby connectors、版本化、软删除、outbox、调度、分布式锁 | 稳定追踪 100+ 公司，每日自动同步，变更事件可见 |
+| **P2 技能引擎** | 技能本体、Aho-Corasick、要求级别、LLM 兜底、候选审核、标注集评估 | 报告 P/R/F1；LLM 调用占比 |
+| **P3 趋势** | 周度聚合、增长/新兴、共现、公司画像、GraphQL、前端看板 | 能回答“近 8 周增长最快的技能” |
+| **P4 个人层** | 认证、简历解析、优先级、关注列表、投递看板、SSE 通知、JD diff | 走通“上传简历 → 优先级 → JD 变更通知” |
+| **P5 判题** | 沙箱、多语言、worker pool、提交与结果推送、题库（外部引用 + 手动题） | 安全测试通过（网络/fork 炸弹/超时/超内存） |
+| **P6 题目生成** | 生成流水线、对拍、性能校验、去重、指标 | 报告通过率与成本；人工抽检 |
+| **P7 OA 备战** | OA 画像、用户上报、掌握度（Elo）、SM-2、排程、模拟考 | 给定截止日期生成并动态调整计划 |
+| **P8 模拟面试（文字）** | 面试画像、状态机面试官、Coding / BQ / 简历深挖、评分 Agent、校准、故事库 | 报告评分一致性与人工相关性 |
+| **P9 准备度面板 + AI 接口** | 面板、Agent、MCP Server、周报 | Claude 中通过 MCP 查询成功 |
+| **P10 语音 + 系统设计** | 流式 ASR / TTS、VAD、打断、白板系统设计面试 | 端到端延迟 < 1.5 s |
+| **P11 部署与观测** | K8s、Terraform AWS、OTel、Grafana、k6 压测 | 线上可访问 Demo；性能报告 |
+
+---
+
+## 13. 竞品与差异化
+
+| | Resume-Matcher / career-ops | JobFinderOS | LeetCode（公司标签/学习计划） | AI 模拟面试工具 | **SkillRadar** |
+|---|---|---|---|---|---|
+| 关注点 | 单岗位简历匹配 | 岗位发现打分 | 固定题库 | 通用模拟面试 | **全流程：市场 → 技能 → OA → 面试** |
+| 数据时间维度 | 快照 | 快照 | — | — | **完整版本历史** |
+| 技能归一化 | 少 | 少 | — | — | **本体 + 新兴技能发现** |
+| 题目 | — | — | 固定、付费 | — | **生成 + 对拍验证** |
+| 面试 | — | — | — | 通用 | **公司风格画像驱动 + 评分校准** |
+| 个人化 | 简历 | 简历 | 做题记录 | 有限 | **投递、技能、掌握度、面试表现打通** |
+
+---
+
+## 14. 风险
+
+| 风险 | 应对 |
+|---|---|
+| 数据样本偏差（Greenhouse / Lever 以中小科技公司为主） | UI 标注来源构成；后续加 Workday 等适配器；Kaggle 数据对照 |
+| ATS API 变动或限流 | 每个 connector 有契约测试；失败告警；退避 |
+| 技能抽取不准 | 标注集 + 回归测试；本体可人工修正 |
+| LLM 成本 | 规则优先、缓存、只对变更内容重新处理、按任务选模型 |
+| 生成题错误 | 对拍 + 性能校验 + 人工抽检；用户可报错 |
+| 沙箱逃逸 | 多层限制；判题节点隔离；依赖及时更新；可选 gVisor |
+| 画像数据冷启动 | 官方资料打底；同学上报；样本量透明；类别先验平滑 |
+| 评分不可靠 | 证据引用 + 一致性 / 人工相关性评估；报告中注明为练习参考 |
+| 原题合规 | 仅结构化标签；上报内容过滤；不存储外部题面 |
+| 隐私 | 加密、删除权、PII 过滤 |
+
+---
+
+## 15. 开放问题
+
+- [ ] 项目名最终确认（检查 GitHub 重名）
+- [ ] LLM 提供商与模型分层（抽取 / 生成 / 面试 / 评分各用什么）
+- [ ] ASR / TTS 方案：本地 Whisper vs 云服务
+- [x] Kafka 本地资源占用：本机 Docker 仅约 3.8 GB 内存 → 本地改用 Redpanda（Kafka 协议兼容，代码使用标准 Kafka 客户端）
+- [ ] 判题隔离级别：Docker + seccomp 是否足够，是否引入 gVisor
+- [ ] 是否开放给同学使用（影响认证、合规与运维要求）
+
+---
+
+## 16. 开发环境准备
+
+| 工具 | 版本 | 备注 |
+|---|---|---|
+| Java | 25（`C:\Program Files\Java\latest\jdk-25`） | ⚠️ 系统 `JAVA_HOME` 指向 JDK 17，构建 core-api 时需指向 JDK 25 |
+| Maven | 3.9.12 + 项目内 `mvnw` | — |
+| Python / uv | 3.12.4 / 0.11.6 | — |
+| Node / npm | 24.13 / 11.8 | — |
+| Go | 1.27.3 | — |
+| Docker Desktop | Engine 29.9 / Compose v5.7 | 分配内存约 3.8 GB（本机共 7.9 GB），Compose 已按此设置 mem_limit |
+| kind / kubectl | 0.33 / 1.36 | — |
+| Terraform | 1.17 | — |
+| gh / git | 2.89 / 2.46 | — |

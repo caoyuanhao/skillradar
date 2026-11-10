@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: core-api
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/skillradar}
+    username: ${SPRING_DATASOURCE_USERNAME:skillradar}
+    password: ${SPRING_DATASOURCE_PASSWORD:skillradar}
+    hikari:
+      maximum-pool-size: 5
+      # Start even if Postgres is briefly unavailable; health reports it as DOWN.
+      initialization-fail-timeout: -1
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  health:
+    readinessstate:
+      enabled: true
+
+skillradar:
+  version: ${APP_VERSION:dev}

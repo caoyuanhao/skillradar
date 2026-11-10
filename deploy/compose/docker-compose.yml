@@ -1,0 +1,180 @@
+# SkillRadar local stack.
+#
+#   Infra only (default):  docker compose -f deploy/compose/docker-compose.yml up -d
+#   Infra + all services:  docker compose -f deploy/compose/docker-compose.yml --profile apps up -d --build
+#   Add Kafka web UI:      ... --profile tools up -d
+#
+# Every variable has a default, so a .env file is optional (see .env.example).
+# Memory limits are sized for a laptop with ~4 GB given to Docker.
+
+name: skillradar
+
+x-app-defaults: &app-defaults
+  restart: unless-stopped
+  profiles: ["apps"]
+  environment: &app-env
+    DATABASE_URL: postgres://${POSTGRES_USER:-skillradar}:${POSTGRES_PASSWORD:-skillradar}@postgres:5432/${POSTGRES_DB:-skillradar}?sslmode=disable
+    REDIS_URL: redis://redis:6379/0
+    KAFKA_BROKERS: redpanda:9092
+    S3_ENDPOINT: http://seaweedfs:8333
+    LOG_LEVEL: info
+
+services:
+  # ---------------------------------------------------------------- infra
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg16-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-skillradar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skillradar}
+      POSTGRES_DB: ${POSTGRES_DB:-skillradar}
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+
+  redis:
+    image: redis:7.4.12-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["${REDIS_PORT:-6379}:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 192m
+
+  # Kafka-compatible broker (lighter than Apache Kafka for local dev).
+  # Services use standard Kafka clients; in the cloud this can be MSK / Kafka.
+  redpanda:
+    image: redpandadata/redpanda:v26.2.6
+    restart: unless-stopped
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --overprovisioned
+      - --default-log-level=warn
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:${KAFKA_EXTERNAL_PORT:-19092}
+    ports: ["${KAFKA_EXTERNAL_PORT:-19092}:19092"]
+    volumes: [redpandadata:/var/lib/redpanda/data]
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    mem_limit: 768m
+
+  # S3-compatible object storage (resumes, interview audio, generated test data).
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.52
+    restart: unless-stopped
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-master.volumeSizeLimitMB=128", "-volume.max=8"]
+    ports: ["${S3_PORT:-8333}:8333"]
+    volumes: [s3data:/data]
+    healthcheck:
+      # 127.0.0.1, not localhost: localhost resolves to ::1 and SeaweedFS binds IPv4 only.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    mem_limit: 256m
+
+  redpanda-console:
+    image: redpandadata/console:v3.14.0
+    profiles: ["tools"]
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+    ports: ["${REDPANDA_CONSOLE_PORT:-8088}:8080"]
+    depends_on:
+      redpanda: { condition: service_healthy }
+    mem_limit: 256m
+
+  # ---------------------------------------------------------------- apps
+  core-api:
+    <<: *app-defaults
+    build: ../../core-api
+    environment:
+      <<: *app-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-skillradar}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-skillradar}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-skillradar}
+      SPRING_DATA_REDIS_HOST: redis
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+    ports: ["${CORE_API_PORT:-8080}:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    mem_limit: 512m
+
+  ingestion:
+    <<: *app-defaults
+    build: ../../ingestion
+    environment:
+      <<: *app-env
+      PORT: "8081"
+    ports: ["${INGESTION_PORT:-8081}:8081"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+    mem_limit: 128m
+
+  judge:
+    <<: *app-defaults
+    build: ../../judge
+    environment:
+      <<: *app-env
+      PORT: "8082"
+    ports: ["${JUDGE_PORT:-8082}:8082"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+    mem_limit: 128m
+
+  analytics:
+    <<: *app-defaults
+    build: ../../analytics
+    environment:
+      <<: *app-env
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports: ["${ANALYTICS_PORT:-8001}:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    mem_limit: 256m
+
+  interview:
+    <<: *app-defaults
+    build: ../../interview
+    environment:
+      <<: *app-env
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports: ["${INTERVIEW_PORT:-8002}:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    mem_limit: 256m
+
+  web:
+    <<: *app-defaults
+    build: ../../web
+    ports: ["${WEB_PORT:-3000}:80"]
+    depends_on: [core-api]
+    mem_limit: 64m
+
+volumes:
+  pgdata:
+  redisdata:
+  redpandadata:
+  s3data:

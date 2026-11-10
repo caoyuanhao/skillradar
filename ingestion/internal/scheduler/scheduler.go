@@ -137,6 +137,14 @@ func (s *Scheduler) syncAndSchedule(ctx context.Context, c store.Company, trigge
 		if recErr := s.Store.RecordFailure(bg, c.ID, trigger, started, now, err, next); recErr != nil {
 			s.Log.Error("record failure", "company", c.Name, "err", recErr)
 		}
+		if ShouldDeactivate(err, c.ConsecutiveFailures+1) {
+			s.Log.Warn("deactivating company: board keeps returning not found", "company", c.Name,
+				"ats", c.ATS, "board", c.BoardToken, "failures", c.ConsecutiveFailures+1)
+			if dErr := s.Store.Deactivate(bg, c.ID, "deactivated: board not found "+
+				strconv.Itoa(c.ConsecutiveFailures+1)+" times in a row: "+err.Error()); dErr != nil {
+				s.Log.Error("deactivate", "company", c.Name, "err", dErr)
+			}
+		}
 		return stats, err
 	}
 

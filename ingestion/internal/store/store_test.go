@@ -288,4 +288,12 @@ func TestCompaniesScheduling(t *testing.T) {
 	if b := byName["B"]; b.Tier != "hot" || b.ConsecutiveFailures != 1 || b.LastError == nil {
 		t.Errorf("B = %+v", b)
 	}
+
+	// deactivated companies are never due again
+	if err := s.Deactivate(ctx, byName["B"].ID, "board gone"); err != nil {
+		t.Fatal(err)
+	}
+	if due, _ = s.DueCompanies(ctx, now.Add(48*time.Hour), 10); len(due) != 1 || due[0].Name != "A renamed" {
+		t.Fatalf("deactivated company still due: %+v", due)
+	}
 }

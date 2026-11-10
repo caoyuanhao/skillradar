@@ -121,6 +121,13 @@ func (s *Store) ScheduleNext(ctx context.Context, id int64, next time.Time, tier
 	return err
 }
 
+// Deactivate stops scheduling a company (e.g. its board no longer exists).
+// Its jobs are kept; re-enable with UPDATE ... SET active = true.
+func (s *Store) Deactivate(ctx context.Context, id int64, reason string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE ingestion.companies SET active = false, last_error = $2 WHERE id = $1`, id, reason)
+	return err
+}
+
 // RecordFailure stores a failed sync attempt and pushes the next attempt out.
 func (s *Store) RecordFailure(ctx context.Context, id int64, trigger string, started, now time.Time, syncErr error, next time.Time) error {
 	msg := syncErr.Error()

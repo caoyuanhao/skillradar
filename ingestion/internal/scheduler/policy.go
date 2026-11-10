@@ -1,9 +1,22 @@
 package scheduler
 
 import (
+	"errors"
 	"math/rand/v2"
 	"time"
+
+	"skillradar/ingestion/internal/connector"
 )
+
+// DeactivateAfterNotFound: a board that answers 404 this many syncs in a row
+// is considered gone (company left the ATS or renamed its board).
+const DeactivateAfterNotFound = 5
+
+// ShouldDeactivate only reacts to "not found"; network errors, 5xx and
+// timeouts never deactivate a company, however often they repeat.
+func ShouldDeactivate(err error, consecutiveFailures int) bool {
+	return errors.Is(err, connector.ErrNotFound) && consecutiveFailures >= DeactivateAfterNotFound
+}
 
 // Policy decides when a company is synced next. Pure functions; no I/O.
 type Policy struct {

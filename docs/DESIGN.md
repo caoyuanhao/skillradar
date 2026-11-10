@@ -456,7 +456,7 @@ skillradar/
 | 阶段 | 内容 | 完成标准 |
 |---|---|---|
 | **P0 骨架** | monorepo、Compose（Postgres / Redis / Redpanda / SeaweedFS）、各服务 hello world + 健康检查、CI | `docker compose up` 全绿；PR 自动跑测试 |
-| **P1 采集** ✅ | Greenhouse / Lever / Ashby connectors、版本化、软删除、outbox、调度、分布式锁 | 稳定追踪 100+ 公司，每日自动同步，变更事件可见（已完成：45 家公司、约 1.07 万岗位、二次同步 0 误判；公司名单待扩充到 100+） |
+| **P1 采集** ✅ | Greenhouse / Lever / Ashby connectors、版本化、软删除、outbox、调度、分布式锁 | 稳定追踪 100+ 公司，每日自动同步，变更事件可见（已完成：1,769 家公司——45 家手工 + 1,724 家由 `cmd/discover` 从公开实习列表自动发现并验证；二次同步 0 误判） |
 | **P2 技能引擎** | 技能本体、Aho-Corasick、要求级别、LLM 兜底、候选审核、标注集评估 | 报告 P/R/F1；LLM 调用占比 |
 | **P3 趋势** | 周度聚合、增长/新兴、共现、公司画像、GraphQL、前端看板 | 能回答“近 8 周增长最快的技能” |
 | **P4 个人层** | 认证、简历解析、优先级、关注列表、投递看板、SSE 通知、JD diff | 走通“上传简历 → 优先级 → JD 变更通知” |
@@ -487,7 +487,7 @@ skillradar/
 
 | 风险 | 应对 |
 |---|---|
-| 数据样本偏差（Greenhouse / Lever 以中小科技公司为主） | UI 标注来源构成；后续加 Workday 等适配器；Kaggle 数据对照 |
+| 数据样本偏差（Greenhouse / Lever / Ashby 以中小科技公司为主）。**实测（2026-11-10，约 4 万条实习/新毕业生岗位）：Workday 占 42.5%，三家合计仅约 15%** | UI 标注来源构成；**下一个优先接入 Workday 适配器**；Kaggle 数据对照 |
 | ATS API 变动或限流 | 每个 connector 有契约测试；失败告警；退避 |
 | 技能抽取不准 | 标注集 + 回归测试；本体可人工修正 |
 | LLM 成本 | 规则优先、缓存、只对变更内容重新处理、按任务选模型 |

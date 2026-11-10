@@ -33,6 +33,21 @@ type Connector interface {
 	GetJob(ctx context.Context, boardToken, externalID string) (*Job, error)
 }
 
+// Counter is optionally implemented by connectors that can count a board's
+// jobs more cheaply than ListJobs.
+type Counter interface {
+	CountJobs(ctx context.Context, boardToken string) (int, error)
+}
+
+// CountJobs uses Counter when available and falls back to ListJobs.
+func CountJobs(ctx context.Context, c Connector, boardToken string) (int, error) {
+	if cn, ok := c.(Counter); ok {
+		return cn.CountJobs(ctx, boardToken)
+	}
+	jobs, err := c.ListJobs(ctx, boardToken)
+	return len(jobs), err
+}
+
 // Registry maps an ATS name ("greenhouse", "lever", "ashby") to its connector.
 type Registry map[string]Connector
 

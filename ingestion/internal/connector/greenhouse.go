@@ -70,6 +70,20 @@ func (g *Greenhouse) ListJobs(ctx context.Context, board string) ([]Job, error) 
 	return out, nil
 }
 
+// CountJobs is a light check (no descriptions) used when vetting new boards.
+func (g *Greenhouse) CountJobs(ctx context.Context, board string) (int, error) {
+	var resp struct {
+		Jobs []struct {
+			ID int64 `json:"id"`
+		} `json:"jobs"`
+	}
+	u := fmt.Sprintf("%s/%s/jobs", g.BaseURL, url.PathEscape(board))
+	if err := g.Client.GetJSON(ctx, u, &resp); err != nil {
+		return 0, err
+	}
+	return len(resp.Jobs), nil
+}
+
 func (g *Greenhouse) GetJob(ctx context.Context, board, id string) (*Job, error) {
 	var j ghJob
 	u := fmt.Sprintf("%s/%s/jobs/%s", g.BaseURL, url.PathEscape(board), url.PathEscape(id))

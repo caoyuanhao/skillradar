@@ -8,7 +8,7 @@ Job-market intelligence and interview prep for tech job seekers. SkillRadar cont
 4. **What does a company's OA cover, and how should I practice?** (verified AI-generated problems + sandboxed judge)
 5. **How does a company interview, and how am I doing?** (company-style mock interviews + calibrated evaluation)
 
-> Status: **P1 – ingestion** done: 45 companies across Greenhouse / Lever / Ashby, ~10.7k postings, versioned and streamed to Kafka. See the [design doc](docs/DESIGN.md) for the full plan and milestones.
+> Status: **P1 – ingestion** done: 1,769 companies across Greenhouse / Lever / Ashby, versioned and streamed to Kafka. See the [design doc](docs/DESIGN.md) for the full plan and milestones.
 
 ## Architecture
 
@@ -76,6 +76,10 @@ Copy `.env.example` to `.env` to change ports or credentials; every value has a 
 | `GET /v1/jobs?q=&status=&company_id=&limit=&offset=` | Search postings |
 | `GET /v1/jobs/{id}` · `/versions` | Current text · full version history |
 | `POST /v1/jobs/{id}/refresh` | Re-check one posting (a direct 404 closes it) |
+
+**Growing the company list.** `go run ./cmd/discover` (in `ingestion/`) reads public internship / new-grad listings (SimplifyJobs, vanshb03), extracts Greenhouse / Lever / Ashby board tokens from the apply URLs, skips boards already in the seed file, checks every candidate against the live API (1 req/s per host) and writes the boards that currently have postings. The 2026-11-10 run checked 1,910 candidates and added 1,724 boards.
+
+**Coverage caveat.** In those ~40k listings, Workday hosts 42.5% of postings and Greenhouse + Ashby + Lever together only ~15%, so the dataset over-represents startups and mid-size tech companies relative to large enterprises. A Workday connector is the obvious next source.
 
 CLI: `ingestion migrate`, `ingestion seed data/companies.csv`. Main settings (env): `SYNC_WORKERS`, `SCHEDULER_TICK`, `SYNC_INTERVAL_{HOT,NORMAL,COLD}`, `CLOSE_AFTER_MISSES`, `HTTP_REQUESTS_PER_SEC`, `SCHEDULER_ENABLED`, `RELAY_ENABLED` — see [`internal/config`](ingestion/internal/config/config.go).
 

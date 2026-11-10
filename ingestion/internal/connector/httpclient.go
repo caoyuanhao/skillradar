@@ -145,16 +145,22 @@ func (c *HTTPClient) do(ctx context.Context, rawURL string, v any) (retry bool, 
 		return false, &StatusError{Code: resp.StatusCode, URL: rawURL}
 	}
 
-	body := io.LimitReader(resp.Body, c.cfg.MaxBodyBytes+1)
-	data, err := io.ReadAll(body)
-	if err != nil {
-		return true, err
-	}
-	if int64(len(data)) > c.cfg.MaxBodyBytes {
-		return false, fmt.Errorf("GET %s: response larger than %d bytes", rawURL, c.cfg.MaxBodyBytes)
-	}
-	if err := json.Unmarshal(data, v); err != nil {
+	// Stream-decode instead of ReadAll + Unmarshal: large boards (thousands
+	// of postings with descriptions) are tens of MB, and holding the raw
+	// bytes next to the decoded structs roughly doubles peak memory.
+	lr := &io.LimitedReader{R: resp.Body, N: c.cfg.MaxBodyBytes + 1}
+	if err := json.NewDecoder(lr).Decode(v); err != nil {
+		if lr.N <= 0 {
+			return false, fmt.Errorf("GET %s: response larger than %d bytes", rawURL, c.cfg.MaxBodyBytes)
+		}
+		var netErr interface{ Timeout() bool }
+		if errors.As(err, &netErr) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return true, fmt.Errorf("GET %s: read body: %w", rawURL, err) // truncated transfer: retry
+		}
 		return false, fmt.Errorf("GET %s: decode JSON: %w", rawURL, err)
+	}
+	if lr.N <= 0 {
+		return false, fmt.Errorf("GET %s: response larger than %d bytes", rawURL, c.cfg.MaxBodyBytes)
 	}
 	return false, nil
 }

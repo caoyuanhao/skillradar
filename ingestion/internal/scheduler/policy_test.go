@@ -1,8 +1,12 @@
 package scheduler
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 	"time"
+
+	"skillradar/ingestion/internal/connector"
 )
 
 func fixedPolicy() Policy {
@@ -68,6 +72,22 @@ func TestBackoff(t *testing.T) {
 	}
 	if got := p.NextAfterFailure(now, "normal", 50).Sub(now); got != 24*time.Hour {
 		t.Errorf("normal cap: %v", got)
+	}
+}
+
+func TestShouldDeactivate(t *testing.T) {
+	notFound := fmt.Errorf("list lever/x: %w", connector.ErrNotFound)
+	if ShouldDeactivate(notFound, DeactivateAfterNotFound-1) {
+		t.Error("deactivated too early")
+	}
+	if !ShouldDeactivate(notFound, DeactivateAfterNotFound) {
+		t.Error("not deactivated after repeated 404s")
+	}
+	if ShouldDeactivate(errors.New("connection reset"), 100) {
+		t.Error("network errors must never deactivate")
+	}
+	if ShouldDeactivate(&connector.StatusError{Code: 503}, 100) {
+		t.Error("5xx must never deactivate")
 	}
 }
 

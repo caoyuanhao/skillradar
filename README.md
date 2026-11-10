@@ -83,6 +83,18 @@ Copy `.env.example` to `.env` to change ports or credentials; every value has a 
 
 CLI: `ingestion migrate`, `ingestion seed data/companies.csv`. Main settings (env): `SYNC_WORKERS`, `SCHEDULER_TICK`, `SYNC_INTERVAL_{HOT,NORMAL,COLD}`, `CLOSE_AFTER_MISSES`, `HTTP_REQUESTS_PER_SEC`, `SCHEDULER_ENABLED`, `RELAY_ENABLED` — see [`internal/config`](ingestion/internal/config/config.go).
 
+## Backups
+
+The database is the only state that cannot be rebuilt (job version history accumulates over time). Scripts in [`scripts/`](scripts/):
+
+| Script | What it does |
+|---|---|
+| `backup-db.ps1` | `pg_dump` (custom format, compressed) in a throw-away container of the same Postgres image, written to `E:\Northeastern\backups\skillradar`, verified with `pg_restore --list`, newest 7 kept, logged to `backup.log` |
+| `restore-db.ps1` | Restore drill: restores the newest dump into a scratch database, compares every table's row count with the live DB, drops the scratch DB. Overwriting the live DB needs `-Target skillradar -Force` |
+| `register-backup-task.ps1` | Registers a daily Windows scheduled task (03:30, catches up after sleep) and test-runs it; `-Remove` unregisters |
+
+First run (2026-11-10): 1.17 GB database → 142 MB dump in 106 s; restore drill matched all 6 tables (89,828 postings) in 64 s.
+
 ## Tests
 
 | Service | Command |

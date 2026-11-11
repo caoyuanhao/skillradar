@@ -35,6 +35,25 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/jobs/{id}", a.getJob)
 	mux.HandleFunc("GET /v1/jobs/{id}/versions", a.listVersions)
 	mux.HandleFunc("POST /v1/jobs/{id}/refresh", a.refreshJob)
+	mux.HandleFunc("GET /v1/jobs/{id}/skills", a.jobSkills)
+	mux.HandleFunc("GET /v1/skills/top", a.topSkills)
+}
+
+func (a *API) jobSkills(w http.ResponseWriter, r *http.Request) {
+	if id, ok := pathID(w, r); ok {
+		p, err := a.Store.JobProfileCurrent(r.Context(), id)
+		a.reply(w, p, err)
+	}
+}
+
+// topSkills: ?family=software&level=intern&category=language&min_requirement=preferred&limit=30
+func (a *API) topSkills(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := store.SkillFilter{Family: q.Get("family"), Level: q.Get("level"), Category: q.Get("category"),
+		MinReq: q.Get("min_requirement")}
+	f.Limit, _ = strconv.Atoi(q.Get("limit"))
+	total, rows, err := a.Store.TopSkills(r.Context(), f)
+	a.reply(w, map[string]any{"postings": total, "skills": rows}, err)
 }
 
 func (a *API) stats(w http.ResponseWriter, r *http.Request) {

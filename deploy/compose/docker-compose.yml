@@ -135,6 +135,24 @@ services:
     # Large boards (e.g. ~3k postings with descriptions) decode to ~100 MB.
     mem_limit: 384m
 
+  # Same image as ingestion, different command: taxonomy sync, backfill of
+  # missing/stale versions, then consumes jobs.changed.
+  skill-extractor:
+    <<: *app-defaults
+    build: ../../ingestion
+    command: ["extract"]
+    environment:
+      <<: *app-env
+      PORT: "8083"
+      TAXONOMY_FILE: /data/skills/taxonomy.yaml
+    volumes:
+      - ../../data:/data:ro
+    ports: ["${SKILL_EXTRACTOR_PORT:-8083}:8083"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+    mem_limit: 384m
+
   judge:
     <<: *app-defaults
     build: ../../judge

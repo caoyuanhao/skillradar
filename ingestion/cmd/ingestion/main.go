@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -27,11 +29,13 @@ import (
 	"skillradar/ingestion/internal/connector"
 	"skillradar/ingestion/internal/db"
 	"skillradar/ingestion/internal/diff"
+	"skillradar/ingestion/internal/extractor"
 	"skillradar/ingestion/internal/lock"
 	"skillradar/ingestion/internal/outbox"
 	"skillradar/ingestion/internal/scheduler"
 	"skillradar/ingestion/internal/seed"
 	"skillradar/ingestion/internal/server"
+	"skillradar/ingestion/internal/skills"
 	"skillradar/ingestion/internal/store"
 	"skillradar/ingestion/internal/syncer"
 )
@@ -62,10 +66,12 @@ func main() {
 			break
 		}
 		err = withPool(ctx, func(s *store.Store) error { return seedCompanies(ctx, s, os.Args[2], logger) })
+	case "extract":
+		err = extract(ctx, logger)
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("unknown command %q (want serve | migrate | seed FILE | version)", cmd)
+		err = fmt.Errorf("unknown command %q (want serve | extract | migrate | seed FILE | version)", cmd)
 	}
 	if err != nil {
 		logger.Error("ingestion failed", "cmd", cmd, "err", err)
@@ -196,6 +202,101 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	_ = srv.Shutdown(shutdownCtx)
 	wg.Wait() // scheduler finishes in-flight syncs, relay stops polling
 	return err
+}
+
+// extract runs the skill-extraction service: sync the taxonomy, backfill
+// missing/stale versions, then follow jobs.changed (plus an hourly backfill
+// as a safety net). Env: DATABASE_URL, KAFKA_BROKERS, TAXONOMY_FILE,
+// EXTRACT_WORKERS, PORT (health, default 8083).
+func extract(ctx context.Context, log *slog.Logger) error {
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		return errors.New("DATABASE_URL is required")
+	}
+	taxPath := os.Getenv("TAXONOMY_FILE")
+	if taxPath == "" {
+		taxPath = "/data/skills/taxonomy.yaml"
+	}
+	tax, err := skills.LoadTaxonomy(taxPath)
+	if err != nil {
+		return err
+	}
+	workers, _ := strconv.Atoi(os.Getenv("EXTRACT_WORKERS"))
+
+	pool, err := db.Open(ctx, dbURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	st := store.New(pool)
+	if err := st.SyncTaxonomy(ctx, tax); err != nil {
+		return err
+	}
+	log.Info("taxonomy loaded", "file", taxPath, "version", tax.Version, "skills", len(tax.Skills))
+
+	svc := &extractor.Service{Store: st, Extractor: skills.NewExtractor(tax), Workers: workers,
+		BatchSize: 1000, BoilerplateTTL: 6 * time.Hour, Log: log}
+
+	checkers := []server.Checker{server.FuncChecker{Label: "postgres", Fn: pool.Ping}}
+	var kafka *kgo.Client
+	if brokers := os.Getenv("KAFKA_BROKERS"); brokers != "" {
+		kafka, err = kgo.NewClient(
+			kgo.SeedBrokers(strings.Split(brokers, ",")...),
+			kgo.ConsumerGroup("skill-extractor"),
+			kgo.ConsumeTopics(envOr("JOBS_TOPIC", "jobs.changed")),
+			kgo.DisableAutoCommit(),
+			// A new group starts at the end: history is covered by the backfill.
+			kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),
+		)
+		if err != nil {
+			return err
+		}
+		defer kafka.Close()
+		checkers = append(checkers, server.FuncChecker{Label: "kafka", Fn: kafka.Ping})
+	}
+
+	mux := server.NewMux("skill-extractor", version, checkers)
+	mux.HandleFunc("GET /v1/extract/status", func(w http.ResponseWriter, r *http.Request) {
+		n, err := st.CountStale(r.Context(), tax.Version)
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		fmt.Fprintf(w, `{"taxonomy_version":%q,"skills":%d,"stale_versions":%d}`+"\n", tax.Version, len(tax.Skills), n)
+	})
+	srv := &http.Server{Addr: ":" + envOr("PORT", "8083"), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("health server failed", "err", err)
+		}
+	}()
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+	}()
+
+	if _, err := svc.Backfill(ctx); err != nil && ctx.Err() == nil {
+		return fmt.Errorf("backfill: %w", err)
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() { svc.RunPeriodicBackfill(ctx, time.Hour) })
+	if kafka != nil {
+		wg.Go(func() { svc.Consume(ctx, kafka) })
+	}
+	<-ctx.Done()
+	wg.Wait()
+	return nil
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
 }
 
 func retry(ctx context.Context, attempts int, wait time.Duration, fn func() error) error {

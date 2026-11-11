@@ -457,7 +457,7 @@ skillradar/
 |---|---|---|
 | **P0 骨架** | monorepo、Compose（Postgres / Redis / Redpanda / SeaweedFS）、各服务 hello world + 健康检查、CI | `docker compose up` 全绿；PR 自动跑测试 |
 | **P1 采集** ✅ | Greenhouse / Lever / Ashby connectors、版本化、软删除、outbox、调度、分布式锁 | 稳定追踪 100+ 公司，每日自动同步，变更事件可见（已完成：1,769 家公司——45 家手工 + 1,724 家由 `cmd/discover` 从公开实习列表自动发现并验证；二次同步 0 误判） |
-| **P2 技能引擎** | 技能本体、Aho-Corasick、要求级别、LLM 兜底、候选审核、标注集评估 | 报告 P/R/F1；LLM 调用占比 |
+| **P2 技能引擎** 🚧 | 技能本体、Aho-Corasick、要求级别、LLM 兜底、候选审核、标注集评估 | 报告 P/R/F1；LLM 调用占比（已完成：约 350 技能、Aho-Corasick DFA、段落/要求级别、公司套话过滤、岗位分类、版本化重抽取；待做：标注集评估、LLM 兜底） |
 | **P3 趋势** | 周度聚合、增长/新兴、共现、公司画像、GraphQL、前端看板 | 能回答“近 8 周增长最快的技能” |
 | **P4 个人层** | 认证、简历解析、优先级、关注列表、投递看板、SSE 通知、JD diff | 走通“上传简历 → 优先级 → JD 变更通知” |
 | **P5 判题** | 沙箱、多语言、worker pool、提交与结果推送、题库（外部引用 + 手动题） | 安全测试通过（网络/fork 炸弹/超时/超内存） |

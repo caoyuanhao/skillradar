@@ -8,7 +8,7 @@ Job-market intelligence and interview prep for tech job seekers. SkillRadar cont
 4. **What does a company's OA cover, and how should I practice?** (verified AI-generated problems + sandboxed judge)
 5. **How does a company interview, and how am I doing?** (company-style mock interviews + calibrated evaluation)
 
-> Status: **P1 – ingestion** done: 1,769 companies across Greenhouse / Lever / Ashby, versioned and streamed to Kafka. See the [design doc](docs/DESIGN.md) for the full plan and milestones.
+> Status: **P2 – skill engine** in progress (extraction, classification and boilerplate filtering done; evaluation set next). P1 ingestion: 1,769 companies across Greenhouse / Lever / Ashby, versioned and streamed to Kafka. See the [design doc](docs/DESIGN.md) for the full plan and milestones.
 
 ## Architecture
 
@@ -82,6 +82,25 @@ Copy `.env.example` to `.env` to change ports or credentials; every value has a 
 **Coverage caveat.** In those ~40k listings, Workday hosts 42.5% of postings and Greenhouse + Ashby + Lever together only ~15%, so the dataset over-represents startups and mid-size tech companies relative to large enterprises. A Workday connector is the obvious next source.
 
 CLI: `ingestion migrate`, `ingestion seed data/companies.csv`. Main settings (env): `SYNC_WORKERS`, `SCHEDULER_TICK`, `SYNC_INTERVAL_{HOT,NORMAL,COLD}`, `CLOSE_AFTER_MISSES`, `HTTP_REQUESTS_PER_SEC`, `SCHEDULER_ENABLED`, `RELAY_ENABLED`, `OUTBOX_RETENTION` (default 7 days; published outbox rows older than this are pruned hourly) — see [`internal/config`](ingestion/internal/config/config.go).
+
+## Skill engine (P2)
+
+`ingestion extract` (compose service `skill-extractor`) turns every job version into a role profile plus a list of skills:
+
+- **Taxonomy** – [`data/skills/taxonomy.yaml`](data/skills/taxonomy.yaml): ~350 skills in 20 categories with aliases, parents (EKS → Kubernetes) and three kinds of terms: case-insensitive aliases (`k8s`), case-sensitive terms (`React` ≠ "react quickly") and *ambiguous* words (`Go`, `R`, `C`, `Spring`) that only count when another skill is mentioned nearby. Exclusion regexes drop known false positives (`Spring 2027`, `R&D`, `Series C`, salaries in `CAD`). The loader rejects duplicate IDs, unknown parents, parent cycles and terms claimed by two skills.
+- **Matching** – a hand-written Aho-Corasick automaton (`internal/ahocorasick`) compiled to a dense DFA: one table lookup per byte, ~245 MB/s; verified against brute force on 2,000 random cases. Word boundaries, plurals (`LLMs`) and leftmost-longest selection (`React Native` beats `React`, `C++` beats `C`) are applied on top.
+- **Requirement level** – headings ("Requirements", "Nice to have", "What you'll do", "Benefits", ...; patterns mined from the most frequent heading lines in the corpus) split each posting into sections, so every skill is `required`, `preferred` or only `mentioned`; "... is a plus" downgrades a requirement line. The smallest "N+ years" in requirement lines is recorded.
+- **Company boilerplate** – a line found in ≥30% of a company's distinct postings is boilerplate; skills there (in intro/"about" sections only) are ignored. On the first run this removed 37.7k mentions, e.g. "computer vision" in every Anduril posting, while Python's share moved by 0.1 pt.
+- **Role classification** – title rules (`internal/classify`) give a level (intern, new_grad, mid, senior, staff_plus, manager) and a family (software, ml_ai, data, infra_devops, security, qa, hardware, research, product, design, sales_marketing, business_ops); each result records the rule that fired.
+- **Versioned results** – each extraction stores the taxonomy version (file hash). Editing the taxonomy makes every version stale and the service re-extracts automatically (89.8k versions in ~1.5 min); new versions are picked up from `jobs.changed`, with an hourly backfill as a safety net.
+
+`go run ./cmd/skillreport` (in `ingestion/`) prints distributions, top skills and frequent uncovered tech-looking terms — the loop used to grow the taxonomy.
+
+| Endpoint (ingestion) | Purpose |
+|---|---|
+| `GET /v1/skills/top?family=software&level=intern&category=&min_requirement=required&limit=` | Most requested skills over open postings |
+| `GET /v1/jobs/{id}/skills` | Level, family, min years and skills of a job's current version |
+| `GET :8083/v1/extract/status` | Taxonomy version and number of stale versions |
 
 ## Backups
 

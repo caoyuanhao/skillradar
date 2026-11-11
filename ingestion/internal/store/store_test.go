@@ -42,7 +42,8 @@ func testStore(t *testing.T) *Store {
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE ingestion.sync_runs, ingestion.outbox, ingestion.job_versions,
+	if _, err := pool.Exec(ctx, `TRUNCATE skills.job_skills, skills.job_profiles, skills.taxonomy_versions,
+		skills.skills, skills.categories, ingestion.sync_runs, ingestion.outbox, ingestion.job_versions,
 		ingestion.jobs, ingestion.companies RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatal(err)
 	}

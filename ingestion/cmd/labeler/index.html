@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillRadar Labeler</title>
+<style>
+  :root { --bg:#f6f6f8; --panel:#fff; --text:#1d1c21; --muted:#6c6a75; --border:#e2e1e7; --accent:#3d5afe;
+          --req:#157a4a; --req-bg:#e3f5ec; --pref:#8a5a00; --pref-bg:#fff4dc; --men:#4b4a55; --men-bg:#ececf1; --warn:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#121214; --panel:#1b1b1f; --text:#ececf1; --muted:#9a98a3; --border:#2f2e35; --accent:#8c9eff;
+            --req:#5fd39a; --req-bg:#143325; --pref:#ffcc66; --pref-bg:#3a2c0d; --men:#c9c7d1; --men-bg:#2a2a30; --warn:#ff8a80; }
+  }
+  * { box-sizing:border-box } body { margin:0; font:14px/1.5 system-ui,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text) }
+  header { display:flex; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--border); background:var(--panel); position:sticky; top:0; z-index:2 }
+  header h1 { font-size:16px; margin:0 } .muted { color:var(--muted) } .grow { flex:1 }
+  button { font:inherit; padding:5px 12px; border:1px solid var(--border); border-radius:6px; background:var(--panel); color:var(--text); cursor:pointer }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff } button:disabled { opacity:.5; cursor:default }
+  main { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr); gap:16px; padding:16px; max-width:1500px; margin:0 auto }
+  @media (max-width:900px) { main { grid-template-columns:1fr } }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px }
+  #jd { white-space:pre-wrap; max-height:calc(100vh - 120px); overflow:auto; font-size:14px }
+  #jd .meta { white-space:normal; margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid var(--border) }
+  .side { display:flex; flex-direction:column; gap:12px; max-height:calc(100vh - 120px); overflow:auto }
+  input[type=text], textarea { width:100%; font:inherit; padding:7px 9px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text) }
+  #results { list-style:none; margin:6px 0 0; padding:0; max-height:220px; overflow:auto }
+  #results li { padding:5px 8px; border-radius:6px; cursor:pointer; display:flex; justify-content:space-between; gap:8px }
+  #results li.active, #results li:hover { background:var(--bg) }
+  .chips { display:flex; flex-direction:column; gap:6px; margin-top:6px }
+  .chip { display:flex; align-items:center; gap:6px; padding:4px 6px; border:1px solid var(--border); border-radius:6px }
+  .chip .name { flex:1 } .seg { display:flex } .seg button { padding:2px 8px; border-radius:0; font-size:12px }
+  .seg button:first-child { border-radius:6px 0 0 6px } .seg button:last-child { border-radius:0 6px 6px 0 }
+  .seg button.on.required { background:var(--req-bg); color:var(--req); font-weight:600 }
+  .seg button.on.preferred { background:var(--pref-bg); color:var(--pref); font-weight:600 }
+  .seg button.on.mentioned { background:var(--men-bg); color:var(--men); font-weight:600 }
+  .x { border:none; background:none; color:var(--muted); padding:2px 6px }
+  #nav { display:flex; flex-wrap:wrap; gap:4px } #nav a { width:26px; height:22px; font-size:11px; display:grid; place-items:center; border-radius:4px; border:1px solid var(--border); color:var(--text); text-decoration:none }
+  #nav a.done { background:var(--req-bg); color:var(--req) } #nav a.skipped { background:var(--men-bg) } #nav a.cur { outline:2px solid var(--accent) }
+  details summary { cursor:pointer; font-weight:600 } details ul { margin:6px 0; padding-left:18px } kbd { font-size:11px; border:1px solid var(--border); border-radius:3px; padding:0 4px }
+  #status { min-height:20px } .warn { color:var(--warn) } h2 { font-size:13px; margin:0 0 6px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted) }
+</style>
+</head>
+<body>
+<header>
+  <h1>SkillRadar Labeler</h1>
+  <span id="progress" class="muted"></span>
+  <span class="grow"></span>
+  <span id="status" class="muted"></span>
+  <button id="prev">← Prev</button><button id="next">Next →</button>
+</header>
+<main>
+  <div class="card" id="jd">Loading…</div>
+  <div class="side">
+    <div class="card">
+      <h2>Add skill</h2>
+      <input id="search" type="text" placeholder="Search skills… (or select text in the posting)" autocomplete="off">
+      <div class="muted" style="font-size:12px;margin-top:4px"><kbd>Enter</kbd> required · <kbd>Shift</kbd>+<kbd>Enter</kbd> preferred · <kbd>Alt</kbd>+<kbd>Enter</kbd> mentioned · <kbd>↑</kbd><kbd>↓</kbd> choose</div>
+      <ul id="results"></ul>
+    </div>
+    <div class="card">
+      <h2>Skills in this posting (<span id="count">0</span>)</h2>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="card">
+      <h2>Not in taxonomy</h2>
+      <input id="missing" type="text" placeholder="Comma-separated, e.g. Gurobi, Unreal Engine">
+      <h2 style="margin-top:10px">Notes</h2>
+      <textarea id="notes" rows="2" placeholder="Anything unclear about this posting"></textarea>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="primary" id="save">Save &amp; next <kbd style="color:#fff;border-color:#fff8">Ctrl+Enter</kbd></button>
+        <button id="skip" title="Not a real tech posting, unreadable, or duplicate">Skip</button>
+      </div>
+    </div>
+    <div class="card"><h2>Postings</h2><div id="nav"></div></div>
+    <div class="card">
+      <details open>
+        <summary>Labeling guidelines</summary>
+        <ul>
+          <li>Label every <b>concrete skill</b> the posting asks for or mentions as part of the job: languages, frameworks, tools, platforms, techniques (e.g. distributed systems, statistics).</li>
+          <li>Use the <b>most specific</b> taxonomy skill: "Next.js" → Next.js (not React), "EKS" → EKS.</li>
+          <li><b>required</b>: in a requirements / qualifications / "you have" section. <b>preferred</b>: nice-to-have, bonus, "is a plus". <b>mentioned</b>: responsibilities, team description, or anywhere else about the job.</li>
+          <li>If a skill appears in several places, choose the <b>strongest</b> (required &gt; preferred &gt; mentioned).</li>
+          <li><b>Do not</b> label skills that appear only in the company's generic "About us" blurb or legal footer.</li>
+          <li>Ignore soft skills, degrees and years of experience.</li>
+          <li>A real skill the taxonomy lacks → "Not in taxonomy". Generic words ("software", "cloud-based product") are not skills.</li>
+          <li>Skip postings that are not really technical or are unreadable.</li>
+        </ul>
+      </details>
+    </div>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+let tax = [], items = [], idx = 0, cur = null, selected = new Map(), active = 0, results = [];
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+function norm(s) { return s.toLowerCase().replace(/[^a-z0-9+#.]/g, ''); }
+
+async function init() {
+  const t = await api('/api/taxonomy'); tax = t.skills;
+  tax.forEach(s => s._keys = [s.name, s.id, ...s.terms].map(norm));
+  items = await api('/api/items');
+  const first = items.findIndex(i => !i.status);
+  await load(first >= 0 ? first : 0);
+}
+
+function renderNav() {
+  const nav = $('#nav'); nav.innerHTML = '';
+  items.forEach((it, i) => {
+    const a = document.createElement('a'); a.href = '#'; a.textContent = i + 1;
+    a.className = (it.status || '') + (i === idx ? ' cur' : '');
+    a.title = `${it.company} — ${it.title}`;
+    a.onclick = e => { e.preventDefault(); load(i); };
+    nav.appendChild(a);
+  });
+  const done = items.filter(i => i.status).length;
+  $('#progress').textContent = `${done} / ${items.length} labeled`;
+}
+
+async function load(i) {
+  idx = Math.max(0, Math.min(items.length - 1, i));
+  cur = await api(`/api/items/${idx}`);
+  const jd = $('#jd'); jd.textContent = '';
+  const meta = document.createElement('div'); meta.className = 'meta';
+  meta.innerHTML = `<b></b><div class="muted"></div>`;
+  meta.querySelector('b').textContent = cur.item.title;
+  meta.querySelector('.muted').textContent = `#${idx + 1} · ${cur.item.company}`;
+  jd.appendChild(meta);
+  jd.appendChild(document.createTextNode(cur.text));
+  jd.scrollTop = 0;
+  selected = new Map();
+  (cur.label.skills || []).forEach(s => selected.set(s.id, s.req));
+  $('#missing').value = (cur.label.missing || []).join(', ');
+  $('#notes').value = cur.label.notes || '';
+  $('#search').value = ''; renderResults(); renderChips(); renderNav();
+  $('#status').textContent = cur.has_label ? `saved (${cur.label.status})` : '';
+  $('#search').focus();
+}
+
+function renderResults() {
+  const q = norm($('#search').value);
+  const ul = $('#results'); ul.innerHTML = '';
+  if (!q) { results = []; return; }
+  results = tax.map(s => {
+    let score = 0;
+    for (const k of s._keys) {
+      if (k === q) score = Math.max(score, 3);
+      else if (k.startsWith(q)) score = Math.max(score, 2);
+      else if (k.includes(q)) score = Math.max(score, 1);
+    }
+    return [score, s];
+  }).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0] || a[1].name.length - b[1].name.length).slice(0, 12).map(x => x[1]);
+  active = 0;
+  results.forEach((s, i) => {
+    const li = document.createElement('li'); if (i === active) li.className = 'active';
+    const n = document.createElement('span'); n.textContent = s.name + (selected.has(s.id) ? '  ✓' : '');
+    const c = document.createElement('span'); c.className = 'muted'; c.textContent = s.category;
+    li.append(n, c); li.onclick = () => add(s.id, 'required');
+    ul.appendChild(li);
+  });
+}
+
+function add(id, req) {
+  selected.set(id, req);
+  $('#search').value = ''; renderResults(); renderChips(); $('#search').focus();
+}
+
+function renderChips() {
+  const box = $('#chips'); box.innerHTML = '';
+  const byName = Object.fromEntries(tax.map(s => [s.id, s]));
+  [...selected.entries()].forEach(([id, req]) => {
+    const row = document.createElement('div'); row.className = 'chip';
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = byName[id]?.name || id;
+    const seg = document.createElement('div'); seg.className = 'seg';
+    for (const r of ['required', 'preferred', 'mentioned']) {
+      const b = document.createElement('button'); b.textContent = r[0].toUpperCase() + r.slice(1, 4);
+      b.title = r; b.className = r + (req === r ? ' on' : '');
+      b.onclick = () => { selected.set(id, r); renderChips(); };
+      seg.appendChild(b);
+    }
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'remove';
+    x.onclick = () => { selected.delete(id); renderChips(); };
+    row.append(name, seg, x); box.appendChild(row);
+  });
+  $('#count').textContent = selected.size;
+}
+
+async function save(status) {
+  const body = {
+    status,
+    skills: [...selected.entries()].map(([id, req]) => ({ id, req })),
+    missing: $('#missing').value.split(',').map(s => s.trim()).filter(Boolean),
+    notes: $('#notes').value.trim(),
+  };
+  if (status === 'done' && body.skills.length === 0 && body.missing.length === 0 &&
+      !confirm('No skills labeled. Save as "done" with zero skills?')) return;
+  try {
+    await api(`/api/items/${idx}/label`, { method: 'PUT', body: JSON.stringify(body) });
+    items[idx].status = status;
+    $('#status').textContent = 'saved';
+    const next = items.findIndex((it, i) => i > idx && !it.status);
+    await load(next >= 0 ? next : Math.min(idx + 1, items.length - 1));
+  } catch (e) { $('#status').innerHTML = `<span class="warn">save failed: ${e.message}</span>`; }
+}
+
+$('#search').addEventListener('input', renderResults);
+$('#search').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    active = (active + (e.key === 'ArrowDown' ? 1 : -1) + results.length) % Math.max(results.length, 1);
+    [...$('#results').children].forEach((li, i) => li.className = i === active ? 'active' : '');
+  } else if (e.key === 'Enter' && !e.ctrlKey && results[active]) {
+    e.preventDefault();
+    add(results[active].id, e.shiftKey ? 'preferred' : e.altKey ? 'mentioned' : 'required');
+  }
+});
+$('#jd').addEventListener('mouseup', () => {
+  const sel = window.getSelection().toString().trim();
+  if (sel && sel.length <= 40) { $('#search').value = sel; renderResults(); $('#search').focus(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); save('done'); }
+});
+$('#save').onclick = () => save('done');
+$('#skip').onclick = () => save('skipped');
+$('#prev').onclick = () => load(idx - 1);
+$('#next').onclick = () => load(idx + 1);
+init().catch(e => { $('#jd').textContent = 'Failed to load: ' + e.message; });
+</script>
+</body>
+</html>

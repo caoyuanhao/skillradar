@@ -7,6 +7,9 @@ dependencies = [
     "fastapi>=0.162",
     "uvicorn[standard]>=0.54",
     "pydantic-settings>=2.6",
+    "anthropic>=1.0",
+    "psycopg[binary]>=3.2",
+    "pyyaml>=6",
 ]
 
 [dependency-groups]
@@ -32,3 +35,7 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# Prompt text and SQL read better unwrapped.
+"src/analytics/skill_discovery/*.py" = ["E501"]

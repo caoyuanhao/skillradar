@@ -1,0 +1,352 @@
+// Command labeler is a local web tool for building the skill-extraction
+// evaluation set by hand.
+//
+// On first run it draws a stratified, reproducible sample of tech postings
+// and writes data/eval/sample.json. The UI shows only the job text (never the
+// extractor's output, so labels are not anchored on it); the labeler picks
+// taxonomy skills, sets required / preferred / mentioned, and notes skills the
+// taxonomy lacks. Labels go to data/eval/labels.jsonl (committed). Job text is
+// read from the database and never written to the repo.
+//
+//	DATABASE_URL=... go run ./cmd/labeler            # then open http://localhost:8090
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"math"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skillradar/ingestion/internal/skills"
+)
+
+//go:embed index.html
+var indexHTML []byte
+
+type SampleItem struct {
+	VersionID   int64  `json:"version_id"`
+	JobID       int64  `json:"job_id"`
+	Company     string `json:"company"`
+	Title       string `json:"title"`
+	Family      string `json:"family"`
+	Level       string `json:"level"`
+	ContentHash string `json:"content_hash"`
+}
+
+type Sample struct {
+	CreatedAt string       `json:"created_at"`
+	Seed      string       `json:"seed"`
+	Items     []SampleItem `json:"items"`
+}
+
+type LabeledSkill struct {
+	ID  string `json:"id"`
+	Req string `json:"req"` // required | preferred | mentioned
+}
+
+type Label struct {
+	VersionID   int64          `json:"version_id"`
+	ContentHash string         `json:"content_hash"`
+	Status      string         `json:"status"` // done | skipped
+	Skills      []LabeledSkill `json:"skills"`
+	Missing     []string       `json:"missing"` // skills the taxonomy lacks
+	Notes       string         `json:"notes"`
+	LabeledAt   string         `json:"labeled_at"`
+	Taxonomy    string         `json:"taxonomy_version"`
+}
+
+type app struct {
+	pool       *pgxpool.Pool
+	tax        *skills.Taxonomy
+	sample     Sample
+	labelsPath string
+	mu         sync.Mutex
+	labels     map[int64]Label
+}
+
+func main() {
+	dir := flag.String("dir", "../data/eval", "directory for sample.json and labels.jsonl")
+	taxPath := flag.String("taxonomy", "../data/skills/taxonomy.yaml", "taxonomy file")
+	n := flag.Int("n", 50, "sample size (first run only)")
+	seed := flag.String("seed", "skillradar-eval-v1", "sampling seed (first run only)")
+	addr := flag.String("addr", "localhost:8090", "listen address (localhost only)")
+	flag.Parse()
+
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	must(err)
+	defer pool.Close()
+	tax, err := skills.LoadTaxonomy(*taxPath)
+	must(err)
+	must(os.MkdirAll(*dir, 0o755))
+
+	a := &app{pool: pool, tax: tax, labelsPath: filepath.Join(*dir, "labels.jsonl"), labels: map[int64]Label{}}
+	samplePath := filepath.Join(*dir, "sample.json")
+	if data, err := os.ReadFile(samplePath); err == nil {
+		must(json.Unmarshal(data, &a.sample))
+		log.Printf("loaded existing sample: %d items", len(a.sample.Items))
+	} else {
+		a.sample, err = drawSample(ctx, pool, *n, *seed)
+		must(err)
+		data, _ := json.MarshalIndent(a.sample, "", "  ")
+		must(os.WriteFile(samplePath, append(data, '\n'), 0o644))
+		log.Printf("drew new sample: %d items -> %s", len(a.sample.Items), samplePath)
+	}
+	must(a.loadLabels())
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(indexHTML)
+	})
+	mux.HandleFunc("GET /api/taxonomy", a.taxonomy)
+	mux.HandleFunc("GET /api/items", a.items)
+	mux.HandleFunc("GET /api/items/{i}", a.item)
+	mux.HandleFunc("PUT /api/items/{i}/label", a.saveLabel)
+	log.Printf("labeler on http://%s  (%d/%d labeled)", *addr, len(a.labels), len(a.sample.Items))
+	must(http.ListenAndServe(*addr, mux))
+}
+
+// drawSample picks tech postings with readable length, at most 2 per
+// company: 30% entry-level (intern / new grad), the rest proportional to role
+// family with at least 2 per family. Ordering by md5(seed || id) makes the
+// draw reproducible.
+func drawSample(ctx context.Context, pool *pgxpool.Pool, n int, seed string) (Sample, error) {
+	rows, err := pool.Query(ctx, `SELECT v.id, j.id, c.name, v.title, p.family, p.level, v.content_hash
+		FROM ingestion.jobs j
+		JOIN ingestion.companies c ON c.id = j.company_id
+		JOIN ingestion.job_versions v ON v.job_id = j.id AND v.version_no = j.current_version
+		JOIN skills.job_profiles p ON p.job_version_id = v.id
+		WHERE j.status = 'OPEN' AND p.is_tech AND length(v.description_text) BETWEEN 800 AND 12000
+		ORDER BY md5($1 || v.id::text)`, seed)
+	if err != nil {
+		return Sample{}, err
+	}
+	var pool_ []SampleItem
+	for rows.Next() {
+		var s SampleItem
+		if err := rows.Scan(&s.VersionID, &s.JobID, &s.Company, &s.Title, &s.Family, &s.Level, &s.ContentHash); err != nil {
+			return Sample{}, err
+		}
+		pool_ = append(pool_, s)
+	}
+	if err := rows.Err(); err != nil {
+		return Sample{}, err
+	}
+
+	perCompany := map[string]int{}
+	taken := map[int64]bool{}
+	var out []SampleItem
+	take := func(pred func(SampleItem) bool, quota int) {
+		for _, s := range pool_ {
+			if quota == 0 {
+				return
+			}
+			if taken[s.VersionID] || perCompany[s.Company] >= 2 || !pred(s) {
+				continue
+			}
+			taken[s.VersionID] = true
+			perCompany[s.Company]++
+			out = append(out, s)
+			quota--
+		}
+	}
+
+	entry := int(math.Round(0.3 * float64(n)))
+	take(func(s SampleItem) bool { return s.Level == "intern" || s.Level == "new_grad" }, entry)
+
+	famCount := map[string]int{}
+	for _, s := range pool_ {
+		famCount[s.Family]++
+	}
+	fams := make([]string, 0, len(famCount))
+	for f := range famCount {
+		fams = append(fams, f)
+	}
+	sort.Strings(fams)
+	rest := n - len(out)
+	total := len(pool_)
+	for _, f := range fams {
+		q := max(2, int(math.Round(float64(rest)*float64(famCount[f])/float64(total))))
+		take(func(s SampleItem) bool { return s.Family == f }, min(q, n-len(out)))
+	}
+	take(func(SampleItem) bool { return true }, n-len(out)) // fill rounding gaps
+	return Sample{CreatedAt: time.Now().UTC().Format(time.RFC3339), Seed: seed, Items: out}, nil
+}
+
+func (a *app) loadLabels() error {
+	data, err := os.ReadFile(a.labelsPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for i, line := range splitLines(data) {
+		var l Label
+		if err := json.Unmarshal(line, &l); err != nil {
+			return fmt.Errorf("%s line %d: %w", a.labelsPath, i+1, err)
+		}
+		a.labels[l.VersionID] = l
+	}
+	return nil
+}
+
+// writeLabels rewrites the file in sample order, atomically.
+func (a *app) writeLabels() error {
+	var buf []byte
+	for _, it := range a.sample.Items {
+		if l, ok := a.labels[it.VersionID]; ok {
+			b, _ := json.Marshal(l)
+			buf = append(append(buf, b...), '\n')
+		}
+	}
+	tmp := a.labelsPath + ".tmp"
+	if err := os.WriteFile(tmp, buf, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, a.labelsPath)
+}
+
+func (a *app) taxonomy(w http.ResponseWriter, _ *http.Request) {
+	type sk struct {
+		ID       string   `json:"id"`
+		Name     string   `json:"name"`
+		Category string   `json:"category"`
+		Parent   string   `json:"parent,omitempty"`
+		Terms    []string `json:"terms"`
+	}
+	out := make([]sk, 0, len(a.tax.Skills))
+	for _, s := range a.tax.Skills {
+		terms := append(append(append([]string{}, s.Aliases...), s.Case...), s.Ctx...)
+		out = append(out, sk{ID: s.ID, Name: s.Name, Category: a.tax.Categories[s.Category], Parent: s.Parent, Terms: terms})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	writeJSON(w, map[string]any{"version": a.tax.Version, "skills": out})
+}
+
+func (a *app) items(w http.ResponseWriter, _ *http.Request) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	type row struct {
+		SampleItem
+		Status string `json:"status"`
+	}
+	out := make([]row, len(a.sample.Items))
+	for i, it := range a.sample.Items {
+		out[i] = row{SampleItem: it, Status: a.labels[it.VersionID].Status}
+	}
+	writeJSON(w, out)
+}
+
+func (a *app) index(w http.ResponseWriter, r *http.Request) (int, bool) {
+	i, err := strconv.Atoi(r.PathValue("i"))
+	if err != nil || i < 0 || i >= len(a.sample.Items) {
+		http.Error(w, "bad index", http.StatusBadRequest)
+		return 0, false
+	}
+	return i, true
+}
+
+func (a *app) item(w http.ResponseWriter, r *http.Request) {
+	i, ok := a.index(w, r)
+	if !ok {
+		return
+	}
+	it := a.sample.Items[i]
+	var text string
+	if err := a.pool.QueryRow(r.Context(), `SELECT description_text FROM ingestion.job_versions WHERE id = $1`, it.VersionID).Scan(&text); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	sum := sha256.Sum256([]byte(text))
+	a.mu.Lock()
+	label, has := a.labels[it.VersionID]
+	a.mu.Unlock()
+	writeJSON(w, map[string]any{"index": i, "item": it, "text": text, "text_sha": hex.EncodeToString(sum[:8]),
+		"label": label, "has_label": has})
+}
+
+func (a *app) saveLabel(w http.ResponseWriter, r *http.Request) {
+	i, ok := a.index(w, r)
+	if !ok {
+		return
+	}
+	var l Label
+	if err := json.NewDecoder(r.Body).Decode(&l); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if l.Status != "done" && l.Status != "skipped" {
+		http.Error(w, "status must be done or skipped", http.StatusBadRequest)
+		return
+	}
+	seen := map[string]bool{}
+	for _, s := range l.Skills {
+		if _, ok := a.tax.Get(s.ID); !ok || seen[s.ID] {
+			http.Error(w, "unknown or duplicate skill "+s.ID, http.StatusBadRequest)
+			return
+		}
+		if s.Req != "required" && s.Req != "preferred" && s.Req != "mentioned" {
+			http.Error(w, "bad requirement for "+s.ID, http.StatusBadRequest)
+			return
+		}
+		seen[s.ID] = true
+	}
+	it := a.sample.Items[i]
+	l.VersionID, l.ContentHash, l.Taxonomy = it.VersionID, it.ContentHash, a.tax.Version
+	l.LabeledAt = time.Now().UTC().Format(time.RFC3339)
+	a.mu.Lock()
+	a.labels[it.VersionID] = l
+	err := a.writeLabels()
+	n := len(a.labels)
+	a.mu.Unlock()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{"saved": true, "labeled": n, "total": len(a.sample.Items)})
+}
+
+func splitLines(b []byte) [][]byte {
+	var out [][]byte
+	start := 0
+	for i, c := range b {
+		if c == '\n' {
+			if i > start {
+				out = append(out, b[start:i])
+			}
+			start = i + 1
+		}
+	}
+	if start < len(b) {
+		out = append(out, b[start:])
+	}
+	return out
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func must(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+}

@@ -1,0 +1,456 @@
+{
+  "created_at": "2026-11-13T19:58:48Z",
+  "seed": "skillradar-eval-v1",
+  "items": [
+    {
+      "version_id": 18331,
+      "job_id": 18331,
+      "company": "Anduril",
+      "title": "Winter 2027 Supply Chain Analyst Co-op",
+      "family": "data",
+      "level": "intern",
+      "content_hash": "bf1a9d2db1a129b7815f548e4598b1d2ac4cb6225e7c49bf8e8ec691934c4754"
+    },
+    {
+      "version_id": 58986,
+      "job_id": 58986,
+      "company": "Omni Design Technologies",
+      "title": "Analog/Mixed-Signal IC Design Engineering Intern",
+      "family": "hardware",
+      "level": "intern",
+      "content_hash": "8f704f11bb9c7992716721c570006efda9ca3a7d287f9e6654987b3a31a09fb3"
+    },
+    {
+      "version_id": 23423,
+      "job_id": 23423,
+      "company": "BGE",
+      "title": "AUSTIN - Junior Electrical Power Engineer",
+      "family": "hardware",
+      "level": "new_grad",
+      "content_hash": "621b0b1860012c0468be2f48a6f511f6a10833def07e41b327aa17bec33b6e15"
+    },
+    {
+      "version_id": 51314,
+      "job_id": 51314,
+      "company": "Lila Sciences",
+      "title": "Co-Op, SCADA Engineer",
+      "family": "software",
+      "level": "intern",
+      "content_hash": "2ab22f5965a900e75d238ea97273d2a30cf4942d4382030ea573586f11af361b"
+    },
+    {
+      "version_id": 20518,
+      "job_id": 20518,
+      "company": "Astranis",
+      "title": "Mechanical Engineer Intern (Summer 2027)",
+      "family": "hardware",
+      "level": "intern",
+      "content_hash": "daafa92441d8f54d616bd7f1cf72e771b160d1528a9c3fa74ca80b31247deeb3"
+    },
+    {
+      "version_id": 29764,
+      "job_id": 29764,
+      "company": "Commonwealth Fusion Systems",
+      "title": "Intern - EHS Engineer - Spring or Summer 2027",
+      "family": "software",
+      "level": "intern",
+      "content_hash": "535be5cf32f1b2edec13d0006ae4c544b6d6dbadbff3a2b7425637cdb7e6c7cf"
+    },
+    {
+      "version_id": 36937,
+      "job_id": 36937,
+      "company": "Fab2",
+      "title": "Electrical Engineering Intern - Summer",
+      "family": "hardware",
+      "level": "intern",
+      "content_hash": "1d6c0a42d771f39d0fba607f8d2521dcd67b6312b54e14a9fa982be44c94ce69"
+    },
+    {
+      "version_id": 79135,
+      "job_id": 79135,
+      "company": "The Nuclear Company",
+      "title": "Summer 2027 AI Applied Research Internship",
+      "family": "ml_ai",
+      "level": "intern",
+      "content_hash": "64afad137dc8ea1aa680e2e766fd7747ecbae114312e6cafbc25bc654da7f956"
+    },
+    {
+      "version_id": 27343,
+      "job_id": 27343,
+      "company": "Cerebras",
+      "title": "Kernel Engineer - New Grad",
+      "family": "software",
+      "level": "new_grad",
+      "content_hash": "49939abcda843f2682f3fc95b64f241142a3efca088d9f30913c42224bcd592c"
+    },
+    {
+      "version_id": 11858,
+      "job_id": 11851,
+      "company": "Accenture",
+      "title": "Jr. Software Engineer",
+      "family": "software",
+      "level": "new_grad",
+      "content_hash": "d3fa03a422b5127524b14aca44074064c0dd215041fc4fb5b388620ef0249f34"
+    },
+    {
+      "version_id": 89810,
+      "job_id": 89827,
+      "company": "Zus Health",
+      "title": "Platform Software Engineering Co-op",
+      "family": "software",
+      "level": "intern",
+      "content_hash": "994d39ae2050a9af356665101ba2244ea14157530c4e4fe018969c620db70b79"
+    },
+    {
+      "version_id": 69014,
+      "job_id": 69014,
+      "company": "SCM",
+      "title": "Quantitative Research Analyst Internship",
+      "family": "data",
+      "level": "intern",
+      "content_hash": "a4937cea6dacbd6185717a23126b592cce423e1b323e7d86ccc487c574ce2e55"
+    },
+    {
+      "version_id": 7765,
+      "job_id": 7765,
+      "company": "Palantir",
+      "title": "Forward Deployed Software Engineer, New Grad - Commercial",
+      "family": "software",
+      "level": "new_grad",
+      "content_hash": "f6895b92fac51782b81ebeb476a0766294bdb678f3a583db43cd70f7d55f5eab"
+    },
+    {
+      "version_id": 67261,
+      "job_id": 67261,
+      "company": "RoboForce",
+      "title": "AI Resident",
+      "family": "ml_ai",
+      "level": "new_grad",
+      "content_hash": "334c13ab77d2b7fd763063a57464f813dce90a2d97fff13b17117a46daeb4483"
+    },
+    {
+      "version_id": 10226,
+      "job_id": 10226,
+      "company": "Ramp",
+      "title": "Software Engineering Intern, iOS",
+      "family": "software",
+      "level": "intern",
+      "content_hash": "e79cefc839b6d310bb1d0fa2991fdcdb1fb5a65c4a2a82313c0851332f1483e1"
+    },
+    {
+      "version_id": 46595,
+      "job_id": 46595,
+      "company": "Institute of Foundation Models",
+      "title": "Data Engineer",
+      "family": "data",
+      "level": "mid",
+      "content_hash": "568d06af254be6e12ed894e77f75ad12eb6e8db1cd6e27db7536d012859c02b1"
+    },
+    {
+      "version_id": 48754,
+      "job_id": 48754,
+      "company": "Justworks",
+      "title": "Senior Analyst, People Systems (Workday PATT)",
+      "family": "data",
+      "level": "senior",
+      "content_hash": "5ea8564e2704a3bb1663c0de8dea986c2535d81fbb1b2cee5c90ea5d3726f204"
+    },
+    {
+      "version_id": 86976,
+      "job_id": 86976,
+      "company": "Wyetech",
+      "title": "Target Analyst Reporter 2",
+      "family": "data",
+      "level": "mid",
+      "content_hash": "cd001ddd7867b33aae529a24f90b07facfc223f592547f2f76a4e23a6601814a"
+    },
+    {
+      "version_id": 6755,
+      "job_id": 6755,
+      "company": "Stripe",
+      "title": "Engineering Manager, Data Transformation",
+      "family": "data",
+      "level": "manager",
+      "content_hash": "c71b8ded2c7b15f12157f4f810e0c9d1d3bbffe6117815d8409ee30c17ac806b"
+    },
+    {
+      "version_id": 30401,
+      "job_id": 30401,
+      "company": "Convene",
+      "title": "Senior Helpdesk Support Analyst",
+      "family": "data",
+      "level": "senior",
+      "content_hash": "8b686e770641acbf78231355c1307b34e5675c50e664c3e60fb15e7349bcaa3b"
+    },
+    {
+      "version_id": 67403,
+      "job_id": 67403,
+      "company": "Rivian and Volkswagen Group Technologies",
+      "title": "Staff Embedded Software Engineer, Infotainment Connectivity",
+      "family": "hardware",
+      "level": "staff_plus",
+      "content_hash": "da5e6402d610d85593abed1d336f6d19885f712d0e07c8aa898715d74edac621"
+    },
+    {
+      "version_id": 16564,
+      "job_id": 16564,
+      "company": "Anduril",
+      "title": "Mechanical Engineer, Anduril Expeditionary Systems",
+      "family": "hardware",
+      "level": "mid",
+      "content_hash": "9762f929c71f7c6c81ea52a5cbccfc0802ec277002d043565294c0f0bddd7189"
+    },
+    {
+      "version_id": 40561,
+      "job_id": 40561,
+      "company": "Geotab",
+      "title": "Senior Vehicle Systems Engineering",
+      "family": "hardware",
+      "level": "senior",
+      "content_hash": "826d78d627cb3b39aaf0ef089bae3b108ec7d809ee50a26464b0a9e75e8b43eb"
+    },
+    {
+      "version_id": 45189,
+      "job_id": 45189,
+      "company": "Humanoid",
+      "title": "Senior Firmware and Embedded Software Engineer",
+      "family": "hardware",
+      "level": "senior",
+      "content_hash": "6931673f72b247e75a9ccf1a44cb73bd7241063870c730e042becfb93a54a884"
+    },
+    {
+      "version_id": 56777,
+      "job_id": 56777,
+      "company": "Neuralink",
+      "title": "Infrastructure Engineer, Mechanical Tooling",
+      "family": "hardware",
+      "level": "mid",
+      "content_hash": "223cb811b81602aea5a63d5fce3867d7cac6aad7a3f229b89ecddb85693db19a"
+    },
+    {
+      "version_id": 46334,
+      "job_id": 46334,
+      "company": "Inferact",
+      "title": "Member of Technical Staff, Supercomputing Infrastructure",
+      "family": "infra_devops",
+      "level": "staff_plus",
+      "content_hash": "e15b3910c5bc398e6ea337696073fe786ae6068faa2af15bd35ad3a9510fb1c7"
+    },
+    {
+      "version_id": 72313,
+      "job_id": 72313,
+      "company": "Skydio",
+      "title": "Senior Software Engineer - Streaming Infrastructure",
+      "family": "infra_devops",
+      "level": "senior",
+      "content_hash": "7662c705931cd8b8276a62a30cfe8fa308dbc877edc57bb1f4e10751b4e0a83e"
+    },
+    {
+      "version_id": 47647,
+      "job_id": 47647,
+      "company": "Invisible Technologies AI",
+      "title": "Mathematics Specialist (Fluent in Portuguese - Brazil) - Freelance AI Trainer Project",
+      "family": "ml_ai",
+      "level": "mid",
+      "content_hash": "aec44f876b94b9a005275ac355ee04b48a905ea14da539d59b433991e484154e"
+    },
+    {
+      "version_id": 89333,
+      "job_id": 89207,
+      "company": "Xsolla",
+      "title": "Tech Lead — DevX \u0026 AI",
+      "family": "ml_ai",
+      "level": "senior",
+      "content_hash": "b709edd3be724526557175447d5f844178a26883422a3306b4a160fcb275e3f8"
+    },
+    {
+      "version_id": 47189,
+      "job_id": 47189,
+      "company": "Invisible Technologies AI",
+      "title": "Belarusian Language Specialist - Freelance AI Trainer Project",
+      "family": "ml_ai",
+      "level": "mid",
+      "content_hash": "73f7f8200c67c1c66577ab60714d5b990c3728e80a50937614852a7c9669ab14"
+    },
+    {
+      "version_id": 37288,
+      "job_id": 37288,
+      "company": "Faculty AI",
+      "title": "Principal Data Scientist",
+      "family": "ml_ai",
+      "level": "staff_plus",
+      "content_hash": "43d89d880dd51161261497283e83b38648c42e01e5dce7626ed416e7df8c5ccb"
+    },
+    {
+      "version_id": 78821,
+      "job_id": 78821,
+      "company": "Teya",
+      "title": "Senior Machine Learning Engineer (ML Platform)",
+      "family": "ml_ai",
+      "level": "senior",
+      "content_hash": "43f050204b2b6875dc6cc34b7d50b158fc1b4673076befcc6cca5c139d7709f7"
+    },
+    {
+      "version_id": 38835,
+      "job_id": 38835,
+      "company": "FluidStack",
+      "title": "Cx, QA, \u0026 Field Engineer, Fire Protection",
+      "family": "qa",
+      "level": "mid",
+      "content_hash": "fb31cc1c19fdc037f6f1dc80676c5f0281659bc09c12bc8d0c4c39f83ecfe4b2"
+    },
+    {
+      "version_id": 72136,
+      "job_id": 72136,
+      "company": "Skild AI",
+      "title": "Software Engineer, Robot Integration and Test",
+      "family": "qa",
+      "level": "mid",
+      "content_hash": "5e19cb69a1917e7e84276ece913224e4b77f7cf11f3c59b8892644bddbbc2c96"
+    },
+    {
+      "version_id": 64903,
+      "job_id": 64903,
+      "company": "Qube Research \u0026 Technologies",
+      "title": "Market Microstructure Researcher",
+      "family": "research",
+      "level": "mid",
+      "content_hash": "1df590dae0d96cea0c08ef33ace02385089ee9118fa123a8048213c5c60db178"
+    },
+    {
+      "version_id": 77144,
+      "job_id": 77144,
+      "company": "STR",
+      "title": "Senior Algorithm \u0026 Signal Processing Researcher",
+      "family": "research",
+      "level": "senior",
+      "content_hash": "153ccf097786161559e96bebc47e0a182f5a62128e0b8f1ebdce21876c268a84"
+    },
+    {
+      "version_id": 58614,
+      "job_id": 58601,
+      "company": "OKX",
+      "title": "Tech Governance - Security Compliance \u0026 Governance Engineer",
+      "family": "security",
+      "level": "mid",
+      "content_hash": "b671eb8d7070aad41ed6ebbca04e0c3cd4af935f34bb2227053adc4b2736e646"
+    },
+    {
+      "version_id": 34357,
+      "job_id": 34357,
+      "company": "DRW",
+      "title": "Senior Offensive Security Engineer",
+      "family": "security",
+      "level": "senior",
+      "content_hash": "8e6ff0b1e90380a03062558ad1f013d48dbe77a0ac3e2402aa99b717a788bf53"
+    },
+    {
+      "version_id": 50904,
+      "job_id": 50904,
+      "company": "LG Ad Solutions",
+      "title": "Senior Software Engineer II, Segmentation",
+      "family": "software",
+      "level": "senior",
+      "content_hash": "68619d59130331d655ea58043aaaa2afb63edbda4e5b0f5c394094ee8ceba276"
+    },
+    {
+      "version_id": 69714,
+      "job_id": 69714,
+      "company": "Sequence Holdings",
+      "title": "Refounding Engineer",
+      "family": "software",
+      "level": "mid",
+      "content_hash": "f1f9dc97ea92d966b26e50f835358e437e569d1d37f9053d76a793d08082bc49"
+    },
+    {
+      "version_id": 40614,
+      "job_id": 40614,
+      "company": "Glean",
+      "title": "Designated Technical Support Engineer",
+      "family": "software",
+      "level": "mid",
+      "content_hash": "40c9b12af2ce8a301e4d27e8ff3a605d502513b522a025a6acfe1244a6ae97e7"
+    },
+    {
+      "version_id": 27802,
+      "job_id": 27802,
+      "company": "CesiumAstro",
+      "title": "Turbomachinery Engineer II",
+      "family": "software",
+      "level": "mid",
+      "content_hash": "582f4ae9bbf1bd5efcc3c5b977ca863ad62f5e424d0ff84ed1490d66a0be2f25"
+    },
+    {
+      "version_id": 36575,
+      "job_id": 36575,
+      "company": "Exa",
+      "title": "Support Engineer",
+      "family": "software",
+      "level": "mid",
+      "content_hash": "b128436c8c0d4c4f8f080c0078df36fdee6754c1aa0c3b76f3bf41d6ddf12de5"
+    },
+    {
+      "version_id": 49870,
+      "job_id": 49870,
+      "company": "Kodiak Robotics",
+      "title": "Staff Software Engineer, Behavior Planning",
+      "family": "software",
+      "level": "staff_plus",
+      "content_hash": "5a863e2a4764a75aec7f49998b50d31787529fda567cd4c2a390699348a609ee"
+    },
+    {
+      "version_id": 25693,
+      "job_id": 25693,
+      "company": "Canonical",
+      "title": "Ubuntu Engineering Manager",
+      "family": "software",
+      "level": "manager",
+      "content_hash": "d96536cbfb5a469c864696319656607860c88c264659065bae3faac764d750f9"
+    },
+    {
+      "version_id": 2601,
+      "job_id": 2601,
+      "company": "Databricks",
+      "title": "Senior Engineering Manager for Self-Serve (Learning)",
+      "family": "software",
+      "level": "manager",
+      "content_hash": "4a3f5763d9be9773e7c564d4790ff1f43185dd931d22dc6941b4aefb0215c51b"
+    },
+    {
+      "version_id": 42426,
+      "job_id": 42426,
+      "company": "Happyrobot",
+      "title": "Software Engineer - Backend",
+      "family": "software",
+      "level": "mid",
+      "content_hash": "2aa03612ca1b6ecff20af65c9190c85438ac768d0e3fc699302026dc65f03db5"
+    },
+    {
+      "version_id": 59015,
+      "job_id": 59015,
+      "company": "Omni Design Technologies",
+      "title": "Senior DAC Architect and Lead",
+      "family": "software",
+      "level": "staff_plus",
+      "content_hash": "35463e3ca45a7b5130cdd22358163c506cb6657b35e8ef41f32b481b6a727ae2"
+    },
+    {
+      "version_id": 12183,
+      "job_id": 12176,
+      "company": "Accenture",
+      "title": "Software Development Engineer",
+      "family": "software",
+      "level": "mid",
+      "content_hash": "b8f9fc35fba49ef8b26a5c7769b5f9d04ec6c63d6d9e68badbb9949f6f57f055"
+    },
+    {
+      "version_id": 9318,
+      "job_id": 9318,
+      "company": "OpenAI",
+      "title": "Software Engineer, Full-Stack - Core Experimentation",
+      "family": "software",
+      "level": "mid",
+      "content_hash": "131a6a10c2ed1328cb182e29fca2c2890bc2b2be87ad62b985aa19930e4ef1aa"
+    }
+  ]
+}

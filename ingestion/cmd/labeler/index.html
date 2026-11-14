@@ -21,19 +21,28 @@
   .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px }
   #jd { white-space:pre-wrap; max-height:calc(100vh - 120px); overflow:auto; font-size:14px }
   #jd .meta { white-space:normal; margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid var(--border) }
+  mark { background:#ffe58a; color:#1d1c21; border-radius:2px }
   .side { display:flex; flex-direction:column; gap:12px; max-height:calc(100vh - 120px); overflow:auto }
   input[type=text], textarea { width:100%; font:inherit; padding:7px 9px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text) }
-  #results { list-style:none; margin:6px 0 0; padding:0; max-height:220px; overflow:auto }
+  #results { list-style:none; margin:6px 0 0; padding:0; max-height:260px; overflow:auto }
   #results li { padding:5px 8px; border-radius:6px; cursor:pointer; display:flex; justify-content:space-between; gap:8px }
   #results li.active, #results li:hover { background:var(--bg) }
+  .alias { font-size:11px }
   .chips { display:flex; flex-direction:column; gap:6px; margin-top:6px }
   .chip { display:flex; align-items:center; gap:6px; padding:4px 6px; border:1px solid var(--border); border-radius:6px }
-  .chip .name { flex:1 } .seg { display:flex } .seg button { padding:2px 8px; border-radius:0; font-size:12px }
+  .chip .name { flex:1; cursor:pointer } .chip .name:hover { text-decoration:underline }
+  .seg { display:flex } .seg button { padding:2px 8px; border-radius:0; font-size:12px }
   .seg button:first-child { border-radius:6px 0 0 6px } .seg button:last-child { border-radius:0 6px 6px 0 }
   .seg button.on.required { background:var(--req-bg); color:var(--req); font-weight:600 }
   .seg button.on.preferred { background:var(--pref-bg); color:var(--pref); font-weight:600 }
   .seg button.on.mentioned { background:var(--men-bg); color:var(--men); font-weight:600 }
+  .unsure { padding:2px 7px; font-size:12px } .unsure.on { background:var(--pref-bg); color:var(--pref); font-weight:700 }
   .x { border:none; background:none; color:var(--muted); padding:2px 6px }
+  #reviewCard { display:none }
+  .rrow { display:flex; align-items:center; gap:6px; padding:4px 0; border-bottom:1px dashed var(--border); flex-wrap:wrap }
+  .rrow .name { flex:1; min-width:120px; cursor:pointer } .rrow.done { opacity:.55 }
+  .rrow button { font-size:12px; padding:1px 6px }
+  .badge { font-size:11px; padding:0 6px; border-radius:999px; background:var(--men-bg) }
   #nav { display:flex; flex-wrap:wrap; gap:4px } #nav a { width:26px; height:22px; font-size:11px; display:grid; place-items:center; border-radius:4px; border:1px solid var(--border); color:var(--text); text-decoration:none }
   #nav a.done { background:var(--req-bg); color:var(--req) } #nav a.skipped { background:var(--men-bg) } #nav a.cur { outline:2px solid var(--accent) }
   details summary { cursor:pointer; font-weight:600 } details ul { margin:6px 0; padding-left:18px } kbd { font-size:11px; border:1px solid var(--border); border-radius:3px; padding:0 4px }
@@ -51,14 +60,19 @@
 <main>
   <div class="card" id="jd">Loading…</div>
   <div class="side">
+    <div class="card" id="reviewCard">
+      <h2>Disagreements to resolve (<span id="rcount">0</span>)</h2>
+      <div id="rows"></div>
+    </div>
     <div class="card">
       <h2>Add skill</h2>
-      <input id="search" type="text" placeholder="Search skills… (or select text in the posting)" autocomplete="off">
+      <input id="search" type="text" placeholder="Search skills or aliases… (or select text in the posting)" autocomplete="off">
       <div class="muted" style="font-size:12px;margin-top:4px"><kbd>Enter</kbd> required · <kbd>Shift</kbd>+<kbd>Enter</kbd> preferred · <kbd>Alt</kbd>+<kbd>Enter</kbd> mentioned · <kbd>↑</kbd><kbd>↓</kbd> choose</div>
       <ul id="results"></ul>
     </div>
     <div class="card">
       <h2>Skills in this posting (<span id="count">0</span>)</h2>
+      <div class="muted" style="font-size:12px">Click a skill name to highlight it in the posting · <b>?</b> marks a label as unsure</div>
       <div class="chips" id="chips"></div>
     </div>
     <div class="card">
@@ -76,22 +90,23 @@
       <details open>
         <summary>Labeling guidelines</summary>
         <ul>
-          <li>Label every <b>concrete skill</b> the posting asks for or mentions as part of the job: languages, frameworks, tools, platforms, techniques (e.g. distributed systems, statistics).</li>
-          <li>Use the <b>most specific</b> taxonomy skill: "Next.js" → Next.js (not React), "EKS" → EKS.</li>
-          <li><b>required</b>: in a requirements / qualifications / "you have" section. <b>preferred</b>: nice-to-have, bonus, "is a plus". <b>mentioned</b>: responsibilities, team description, or anywhere else about the job.</li>
-          <li>If a skill appears in several places, choose the <b>strongest</b> (required &gt; preferred &gt; mentioned).</li>
-          <li><b>Do not</b> label skills that appear only in the company's generic "About us" blurb or legal footer.</li>
-          <li>Ignore soft skills, degrees and years of experience.</li>
-          <li>A real skill the taxonomy lacks → "Not in taxonomy". Generic words ("software", "cloud-based product") are not skills.</li>
+          <li><b>Label what is stated, not implied.</b> "Build scalable backend services" names no technology → nothing. "Experience with Kubernetes" → Kubernetes.</li>
+          <li>A phrase counts if it is a skill's name or alias (shown under each search result), or a close paraphrase of the name.</li>
+          <li>Use the <b>most specific</b> skill: "Next.js" → Next.js (not React), "EKS" → EKS.</li>
+          <li><b>required</b>: requirements / qualifications / "you have". <b>preferred</b>: nice-to-have, bonus, "a plus". <b>mentioned</b>: responsibilities or anywhere else about the job. Several places → the strongest.</li>
+          <li><b>Do not</b> label skills that appear only in the company "About us" blurb, benefits or legal text.</li>
+          <li>Ignore soft skills, degrees, years of experience, generic words ("software", "AI" alone).</li>
+          <li>Real skill missing from the taxonomy → "Not in taxonomy". Not sure what a term is or which skill it maps to → add your best guess and press <b>?</b> (unsure labels are scored separately).</li>
           <li>Skip postings that are not really technical or are unreadable.</li>
         </ul>
+        <div class="muted" style="font-size:12px">Full text: docs/eval/labeling-guidelines.md</div>
       </details>
     </div>
   </div>
 </main>
 <script>
 const $ = s => document.querySelector(s);
-let tax = [], items = [], idx = 0, cur = null, selected = new Map(), active = 0, results = [];
+let tax = [], byId = {}, items = [], idx = 0, cur = null, selected = new Map(), active = 0, results = [], resolved = new Set();
 
 async function api(path, opts) {
   const r = await fetch(path, opts);
@@ -99,10 +114,11 @@ async function api(path, opts) {
   return r.json();
 }
 function norm(s) { return s.toLowerCase().replace(/[^a-z0-9+#.]/g, ''); }
+function short(r) { return r ? r[0].toUpperCase() + r.slice(1, 4) : '—'; }
 
 async function init() {
   const t = await api('/api/taxonomy'); tax = t.skills;
-  tax.forEach(s => s._keys = [s.name, s.id, ...s.terms].map(norm));
+  tax.forEach(s => { s._keys = [s.name, s.id, ...s.terms].map(norm); byId[s.id] = s; });
   items = await api('/api/items');
   const first = items.findIndex(i => !i.status);
   await load(first >= 0 ? first : 0);
@@ -121,22 +137,50 @@ function renderNav() {
   $('#progress').textContent = `${done} / ${items.length} labeled`;
 }
 
+function renderText(marks) {
+  const jd = $('#jd'); jd.textContent = '';
+  const meta = document.createElement('div'); meta.className = 'meta';
+  const b = document.createElement('b'); b.textContent = cur.item.title;
+  const m = document.createElement('div'); m.className = 'muted'; m.textContent = `#${idx + 1} · ${cur.item.company}`;
+  meta.append(b, m); jd.appendChild(meta);
+  if (!marks) { jd.appendChild(document.createTextNode(cur.text)); return null; }
+  let last = 0, first = null;
+  for (const mt of cur.text.matchAll(marks)) {
+    jd.appendChild(document.createTextNode(cur.text.slice(last, mt.index)));
+    const mk = document.createElement('mark'); mk.textContent = mt[0]; jd.appendChild(mk);
+    first = first || mk; last = mt.index + mt[0].length;
+  }
+  jd.appendChild(document.createTextNode(cur.text.slice(last)));
+  return first;
+}
+
+function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+// Highlight every occurrence of a skill's name and aliases in the posting.
+function highlight(id) {
+  const s = byId[id]; if (!s) return;
+  const terms = [s.name, ...s.terms].filter(Boolean).sort((a, b) => b.length - a.length);
+  const re = new RegExp('(?<![A-Za-z0-9])(' + terms.map(escapeRe).join('|') + ')(?![A-Za-z0-9])', 'gi');
+  const first = renderText(re);
+  if (first) { first.scrollIntoView({ block: 'center' }); $('#status').textContent = ''; }
+  else $('#status').textContent = `"${s.name}" not found verbatim (may be paraphrased)`;
+}
+
 async function load(i) {
   idx = Math.max(0, Math.min(items.length - 1, i));
   cur = await api(`/api/items/${idx}`);
-  const jd = $('#jd'); jd.textContent = '';
-  const meta = document.createElement('div'); meta.className = 'meta';
-  meta.innerHTML = `<b></b><div class="muted"></div>`;
-  meta.querySelector('b').textContent = cur.item.title;
-  meta.querySelector('.muted').textContent = `#${idx + 1} · ${cur.item.company}`;
-  jd.appendChild(meta);
-  jd.appendChild(document.createTextNode(cur.text));
-  jd.scrollTop = 0;
-  selected = new Map();
-  (cur.label.skills || []).forEach(s => selected.set(s.id, s.req));
-  $('#missing').value = (cur.label.missing || []).join(', ');
+  renderText(null); $('#jd').scrollTop = 0;
+  selected = new Map(); resolved = new Set();
+  if (cur.has_label) {
+    (cur.label.skills || []).forEach(s => selected.set(s.id, { req: s.req, unsure: !!s.unsure }));
+    (cur.rows || []).forEach(r => resolved.add(r.id));
+  } else if (cur.review) {
+    // review mode: start from rows both sources agree on; disagreements are resolved explicitly
+    (cur.rows || []).filter(r => r.agree).forEach(r => selected.set(r.id, { req: r.model_req, unsure: false }));
+  }
+  $('#missing').value = (cur.label.missing || (cur.prelabel && cur.prelabel.missing) || []).join(', ');
   $('#notes').value = cur.label.notes || '';
-  $('#search').value = ''; renderResults(); renderChips(); renderNav();
+  $('#search').value = ''; renderResults(); renderChips(); renderRows(); renderNav();
   $('#status').textContent = cur.has_label ? `saved (${cur.label.status})` : '';
   $('#search').focus();
 }
@@ -157,45 +201,86 @@ function renderResults() {
   active = 0;
   results.forEach((s, i) => {
     const li = document.createElement('li'); if (i === active) li.className = 'active';
-    const n = document.createElement('span'); n.textContent = s.name + (selected.has(s.id) ? '  ✓' : '');
-    const c = document.createElement('span'); c.className = 'muted'; c.textContent = s.category;
-    li.append(n, c); li.onclick = () => add(s.id, 'required');
+    const left = document.createElement('span');
+    left.textContent = s.name + (selected.has(s.id) ? '  ✓' : '');
+    if (s.terms.length) {
+      const al = document.createElement('div'); al.className = 'muted alias';
+      al.textContent = 'aliases: ' + s.terms.slice(0, 8).join(', ');
+      left.appendChild(al);
+    }
+    const c = document.createElement('span'); c.className = 'muted';
+    c.textContent = s.category + (s.parent ? ' · under ' + (byId[s.parent]?.name || s.parent) : '');
+    li.append(left, c); li.onclick = () => add(s.id, 'required');
     ul.appendChild(li);
   });
 }
 
 function add(id, req) {
-  selected.set(id, req);
+  selected.set(id, { req, unsure: false });
   $('#search').value = ''; renderResults(); renderChips(); $('#search').focus();
 }
 
 function renderChips() {
   const box = $('#chips'); box.innerHTML = '';
-  const byName = Object.fromEntries(tax.map(s => [s.id, s]));
-  [...selected.entries()].forEach(([id, req]) => {
+  [...selected.entries()].forEach(([id, v]) => {
     const row = document.createElement('div'); row.className = 'chip';
-    const name = document.createElement('span'); name.className = 'name'; name.textContent = byName[id]?.name || id;
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = byId[id]?.name || id;
+    name.title = 'highlight in posting'; name.onclick = () => highlight(id);
     const seg = document.createElement('div'); seg.className = 'seg';
     for (const r of ['required', 'preferred', 'mentioned']) {
-      const b = document.createElement('button'); b.textContent = r[0].toUpperCase() + r.slice(1, 4);
-      b.title = r; b.className = r + (req === r ? ' on' : '');
-      b.onclick = () => { selected.set(id, r); renderChips(); };
+      const b = document.createElement('button'); b.textContent = short(r);
+      b.title = r; b.className = r + (v.req === r ? ' on' : '');
+      b.onclick = () => { selected.set(id, { ...selected.get(id), req: r }); renderChips(); };
       seg.appendChild(b);
     }
+    const u = document.createElement('button'); u.className = 'unsure' + (v.unsure ? ' on' : ''); u.textContent = '?';
+    u.title = 'mark as unsure';
+    u.onclick = () => { selected.set(id, { ...selected.get(id), unsure: !selected.get(id).unsure }); renderChips(); };
     const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.title = 'remove';
-    x.onclick = () => { selected.delete(id); renderChips(); };
-    row.append(name, seg, x); box.appendChild(row);
+    x.onclick = () => { selected.delete(id); renderChips(); renderRows(); };
+    row.append(name, seg, u, x); box.appendChild(row);
   });
   $('#count').textContent = selected.size;
+}
+
+function renderRows() {
+  const card = $('#reviewCard');
+  if (!cur || !cur.review) { card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  const box = $('#rows'); box.innerHTML = '';
+  const rows = (cur.rows || []).filter(r => !r.agree);
+  $('#rcount').textContent = `${rows.filter(r => !resolved.has(r.id)).length} open / ${rows.length}`;
+  rows.forEach(r => {
+    const row = document.createElement('div'); row.className = 'rrow' + (resolved.has(r.id) ? ' done' : '');
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = r.name;
+    name.onclick = () => highlight(r.id);
+    const a = document.createElement('span'); a.className = 'badge'; a.textContent = 'model: ' + short(r.model_req) + (r.model_unsure ? '?' : '');
+    const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'extractor: ' + short(r.extractor_req);
+    row.append(name, a, b);
+    for (const choice of ['required', 'preferred', 'mentioned', 'absent']) {
+      const btn = document.createElement('button');
+      btn.textContent = choice === 'absent' ? 'Absent' : short(choice);
+      const v = selected.get(r.id);
+      if (resolved.has(r.id) && ((choice === 'absent' && !v) || (v && v.req === choice))) btn.className = 'primary';
+      btn.onclick = () => {
+        if (choice === 'absent') selected.delete(r.id); else selected.set(r.id, { req: choice, unsure: false });
+        resolved.add(r.id); renderChips(); renderRows();
+      };
+      row.appendChild(btn);
+    }
+    box.appendChild(row);
+  });
 }
 
 async function save(status) {
   const body = {
     status,
-    skills: [...selected.entries()].map(([id, req]) => ({ id, req })),
+    skills: [...selected.entries()].map(([id, v]) => ({ id, req: v.req, unsure: v.unsure })),
     missing: $('#missing').value.split(',').map(s => s.trim()).filter(Boolean),
     notes: $('#notes').value.trim(),
   };
+  const open = (cur.rows || []).filter(r => !r.agree && !resolved.has(r.id)).length;
+  if (status === 'done' && open > 0 && !confirm(`${open} disagreement(s) not resolved yet. Save anyway?`)) return;
   if (status === 'done' && body.skills.length === 0 && body.missing.length === 0 &&
       !confirm('No skills labeled. Save as "done" with zero skills?')) return;
   try {
@@ -204,7 +289,7 @@ async function save(status) {
     $('#status').textContent = 'saved';
     const next = items.findIndex((it, i) => i > idx && !it.status);
     await load(next >= 0 ? next : Math.min(idx + 1, items.length - 1));
-  } catch (e) { $('#status').innerHTML = `<span class="warn">save failed: ${e.message}</span>`; }
+  } catch (e) { $('#status').innerHTML = ''; const w = document.createElement('span'); w.className = 'warn'; w.textContent = 'save failed: ' + e.message; $('#status').appendChild(w); }
 }
 
 $('#search').addEventListener('input', renderResults);

@@ -55,8 +55,16 @@ type Sample struct {
 }
 
 type LabeledSkill struct {
-	ID  string `json:"id"`
-	Req string `json:"req"` // required | preferred | mentioned
+	ID     string `json:"id"`
+	Req    string `json:"req"` // required | preferred | mentioned
+	Unsure bool   `json:"unsure,omitempty"`
+}
+
+// ReviewStats records how adjudication changed the model pre-labels.
+type ReviewStats struct {
+	Disagreements int `json:"disagreements"`  // rows where model and extractor differed
+	ChangedSkills int `json:"changed_skills"` // final label differs from the model's
+	ModelSkills   int `json:"model_skills"`
 }
 
 type Label struct {
@@ -68,6 +76,8 @@ type Label struct {
 	Notes       string         `json:"notes"`
 	LabeledAt   string         `json:"labeled_at"`
 	Taxonomy    string         `json:"taxonomy_version"`
+	Annotator   string         `json:"annotator,omitempty"` // human | claude | claude+human
+	Review      *ReviewStats   `json:"review,omitempty"`
 }
 
 type app struct {
@@ -77,6 +87,8 @@ type app struct {
 	labelsPath string
 	mu         sync.Mutex
 	labels     map[int64]Label
+	// review mode: independent model pre-labels to adjudicate against the extractor
+	prelabels map[int64]Label
 }
 
 func main() {
@@ -85,6 +97,7 @@ func main() {
 	n := flag.Int("n", 50, "sample size (first run only)")
 	seed := flag.String("seed", "skillradar-eval-v1", "sampling seed (first run only)")
 	addr := flag.String("addr", "localhost:8090", "listen address (localhost only)")
+	prelabelPath := flag.String("prelabels", "", "review mode: model pre-labels (jsonl) to adjudicate against the extractor")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -108,6 +121,12 @@ func main() {
 		log.Printf("drew new sample: %d items -> %s", len(a.sample.Items), samplePath)
 	}
 	must(a.loadLabels())
+	if *prelabelPath != "" {
+		pl, err := readLabels(*prelabelPath)
+		must(err)
+		a.prelabels = pl
+		log.Printf("review mode: %d pre-labels from %s", len(pl), *prelabelPath)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
@@ -190,21 +209,90 @@ func drawSample(ctx context.Context, pool *pgxpool.Pool, n int, seed string) (Sa
 }
 
 func (a *app) loadLabels() error {
-	data, err := os.ReadFile(a.labelsPath)
+	l, err := readLabels(a.labelsPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err != nil {
-		return err
+	if err == nil {
+		a.labels = l
 	}
+	return err
+}
+
+func readLabels(path string) (map[int64]Label, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]Label{}
 	for i, line := range splitLines(data) {
 		var l Label
 		if err := json.Unmarshal(line, &l); err != nil {
-			return fmt.Errorf("%s line %d: %w", a.labelsPath, i+1, err)
+			return nil, fmt.Errorf("%s line %d: %w", path, i+1, err)
 		}
-		a.labels[l.VersionID] = l
+		out[l.VersionID] = l
 	}
-	return nil
+	return out, nil
+}
+
+// ReviewRow compares the model pre-label with the dictionary extractor.
+type ReviewRow struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	ModelReq     string `json:"model_req"` // "" = not labeled by the model
+	ModelUnsure  bool   `json:"model_unsure"`
+	ExtractorReq string `json:"extractor_req"` // "" = not found by the extractor
+	Agree        bool   `json:"agree"`
+}
+
+func (a *app) review(ctx context.Context, versionID int64) (Label, []ReviewRow, error) {
+	pre := a.prelabels[versionID]
+	rows, err := a.pool.Query(ctx, `SELECT skill_id, requirement FROM skills.job_skills WHERE job_version_id = $1`, versionID)
+	if err != nil {
+		return pre, nil, err
+	}
+	ext := map[string]string{}
+	for rows.Next() {
+		var id, req string
+		if err := rows.Scan(&id, &req); err != nil {
+			return pre, nil, err
+		}
+		ext[id] = req
+	}
+	if err := rows.Err(); err != nil {
+		return pre, nil, err
+	}
+	byID := map[string]*ReviewRow{}
+	get := func(id string) *ReviewRow {
+		if r := byID[id]; r != nil {
+			return r
+		}
+		name := id
+		if s, ok := a.tax.Get(id); ok {
+			name = s.Name
+		}
+		byID[id] = &ReviewRow{ID: id, Name: name}
+		return byID[id]
+	}
+	for _, s := range pre.Skills {
+		r := get(s.ID)
+		r.ModelReq, r.ModelUnsure = s.Req, s.Unsure
+	}
+	for id, req := range ext {
+		get(id).ExtractorReq = req
+	}
+	out := make([]ReviewRow, 0, len(byID))
+	for _, r := range byID {
+		r.Agree = r.ModelReq == r.ExtractorReq && !r.ModelUnsure
+		out = append(out, *r)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Agree != out[j].Agree {
+			return !out[i].Agree
+		}
+		return out[i].Name < out[j].Name
+	})
+	return pre, out, nil
 }
 
 // writeLabels rewrites the file in sample order, atomically.
@@ -278,8 +366,17 @@ func (a *app) item(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	label, has := a.labels[it.VersionID]
 	a.mu.Unlock()
-	writeJSON(w, map[string]any{"index": i, "item": it, "text": text, "text_sha": hex.EncodeToString(sum[:8]),
-		"label": label, "has_label": has})
+	resp := map[string]any{"index": i, "item": it, "text": text, "text_sha": hex.EncodeToString(sum[:8]),
+		"label": label, "has_label": has, "review": a.prelabels != nil}
+	if a.prelabels != nil {
+		pre, rows, err := a.review(r.Context(), it.VersionID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		resp["prelabel"], resp["rows"] = pre, rows
+	}
+	writeJSON(w, resp)
 }
 
 func (a *app) saveLabel(w http.ResponseWriter, r *http.Request) {
@@ -310,6 +407,42 @@ func (a *app) saveLabel(w http.ResponseWriter, r *http.Request) {
 	}
 	it := a.sample.Items[i]
 	l.VersionID, l.ContentHash, l.Taxonomy = it.VersionID, it.ContentHash, a.tax.Version
+	l.Annotator = "human"
+	if a.prelabels != nil {
+		l.Annotator = "claude+human"
+		_, rows, err := a.review(r.Context(), it.VersionID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		st := &ReviewStats{}
+		final := map[string]LabeledSkill{}
+		for _, s := range l.Skills {
+			final[s.ID] = s
+		}
+		for _, row := range rows {
+			if !row.Agree {
+				st.Disagreements++
+			}
+			if row.ModelReq != "" {
+				st.ModelSkills++
+			}
+			f, inFinal := final[row.ID]
+			if (row.ModelReq == "") == inFinal || (inFinal && f.Req != row.ModelReq) {
+				st.ChangedSkills++
+			}
+		}
+		for id := range final { // skills added that neither source had
+			found := false
+			for _, row := range rows {
+				found = found || row.ID == id
+			}
+			if !found {
+				st.ChangedSkills++
+			}
+		}
+		l.Review = st
+	}
 	l.LabeledAt = time.Now().UTC().Format(time.RFC3339)
 	a.mu.Lock()
 	a.labels[it.VersionID] = l

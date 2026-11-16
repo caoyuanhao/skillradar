@@ -42,7 +42,8 @@
   .rrow { display:flex; align-items:center; gap:6px; padding:4px 0; border-bottom:1px dashed var(--border); flex-wrap:wrap }
   .rrow .name { flex:1; min-width:120px; cursor:pointer } .rrow.done { opacity:.55 }
   .rrow button { font-size:12px; padding:1px 6px }
-  .badge { font-size:11px; padding:0 6px; border-radius:999px; background:var(--men-bg) }
+  .badge { font-size:11px; padding:0 6px; border-radius:999px; background:var(--men-bg); color:var(--muted) }
+  .badge.has { background:var(--req-bg); color:var(--req) }
   #nav { display:flex; flex-wrap:wrap; gap:4px } #nav a { width:26px; height:22px; font-size:11px; display:grid; place-items:center; border-radius:4px; border:1px solid var(--border); color:var(--text); text-decoration:none }
   #nav a.done { background:var(--req-bg); color:var(--req) } #nav a.skipped { background:var(--men-bg) } #nav a.cur { outline:2px solid var(--accent) }
   details summary { cursor:pointer; font-weight:600 } details ul { margin:6px 0; padding-left:18px } kbd { font-size:11px; border:1px solid var(--border); border-radius:3px; padding:0 4px }
@@ -61,7 +62,8 @@
   <div class="card" id="jd">Loading…</div>
   <div class="side">
     <div class="card" id="reviewCard">
-      <h2>Disagreements to resolve (<span id="rcount">0</span>)</h2>
+      <h2><span id="rtitle">Disagreements to resolve</span> (<span id="rcount">0</span>)</h2>
+      <div class="muted" style="font-size:12px">Click a name to highlight it. Rows where you and Claude agree are already accepted (see chips below).</div>
       <div id="rows"></div>
     </div>
     <div class="card">
@@ -97,6 +99,8 @@
           <li><b>Do not</b> label skills that appear only in the company "About us" blurb, benefits or legal text.</li>
           <li>Ignore soft skills, degrees, years of experience, generic words ("software", "AI" alone).</li>
           <li>Real skill missing from the taxonomy → "Not in taxonomy". Not sure what a term is or which skill it maps to → add your best guess and press <b>?</b> (unsure labels are scored separately).</li>
+          <li><b>Lists count:</b> "a language such as Python, Java or C++" → label each named item at that section's level.</li>
+          <li><b>Broad concepts</b> (observability, code review, cloud computing, open source…) count when the job asks for or involves them ("instrument services for observability", "participate in code reviews"); not when they only describe the company or product.</li>
           <li>Skip postings that are not really technical or are unreadable.</li>
         </ul>
         <div class="muted" style="font-size:12px">Full text: docs/eval/labeling-guidelines.md</div>
@@ -176,14 +180,23 @@ async function load(i) {
     (cur.rows || []).forEach(r => resolved.add(r.id));
   } else if (cur.review) {
     // review mode: start from rows both sources agree on; disagreements are resolved explicitly
-    (cur.rows || []).filter(r => r.agree).forEach(r => selected.set(r.id, { req: r.model_req, unsure: false }));
+    (cur.rows || []).filter(r => r.agree && r.accept).forEach(r => selected.set(r.id, { req: r.accept, unsure: false }));
   }
-  $('#missing').value = (cur.label.missing || (cur.prelabel && cur.prelabel.missing) || []).join(', ');
-  $('#notes').value = cur.label.notes || '';
+  const base = cur.has_label ? cur.label : (cur.adjudicate ? cur.human : cur.prelabel) || {};
+  $('#missing').value = splitList((base.missing || []).join(',')).join(', ');
+  $('#notes').value = base.notes || '';
   $('#search').value = ''; renderResults(); renderChips(); renderRows(); renderNav();
-  $('#status').textContent = cur.has_label ? `saved (${cur.label.status})` : '';
+  let st = cur.has_label ? `saved (${cur.label.status})` : '';
+  if (!cur.has_label && cur.adjudicate) {
+    const hs = cur.human?.status || 'unlabeled', ms = cur.prelabel?.status || 'unlabeled';
+    if (hs !== 'done' || ms !== 'done') st = `you: ${hs} · Claude: ${ms}`;
+  }
+  $('#status').textContent = st;
   $('#search').focus();
 }
+
+// Split a free-text list on ASCII or full-width commas / semicolons.
+function splitList(s) { return s.split(/[,，;；、]/).map(x => x.trim()).filter(Boolean); }
 
 function renderResults() {
   const q = norm($('#search').value);
@@ -247,6 +260,7 @@ function renderRows() {
   const card = $('#reviewCard');
   if (!cur || !cur.review) { card.style.display = 'none'; return; }
   card.style.display = 'block';
+  $('#rtitle').textContent = cur.adjudicate ? 'Adjudicate: you vs. Claude vs. extractor' : 'Disagreements to resolve';
   const box = $('#rows'); box.innerHTML = '';
   const rows = (cur.rows || []).filter(r => !r.agree);
   $('#rcount').textContent = `${rows.filter(r => !resolved.has(r.id)).length} open / ${rows.length}`;
@@ -254,9 +268,10 @@ function renderRows() {
     const row = document.createElement('div'); row.className = 'rrow' + (resolved.has(r.id) ? ' done' : '');
     const name = document.createElement('span'); name.className = 'name'; name.textContent = r.name;
     name.onclick = () => highlight(r.id);
-    const a = document.createElement('span'); a.className = 'badge'; a.textContent = 'model: ' + short(r.model_req) + (r.model_unsure ? '?' : '');
-    const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'extractor: ' + short(r.extractor_req);
-    row.append(name, a, b);
+    const badge = (label, req, unsure) => { const e = document.createElement('span'); e.className = 'badge' + (req ? ' has' : ''); e.textContent = label + ': ' + short(req) + (unsure ? '?' : ''); return e; };
+    row.append(name);
+    if (cur.adjudicate) row.append(badge('you', r.human_req, r.human_unsure));
+    row.append(badge(cur.adjudicate ? 'Claude' : 'model', r.model_req, r.model_unsure), badge('extractor', r.extractor_req));
     for (const choice of ['required', 'preferred', 'mentioned', 'absent']) {
       const btn = document.createElement('button');
       btn.textContent = choice === 'absent' ? 'Absent' : short(choice);
@@ -276,7 +291,7 @@ async function save(status) {
   const body = {
     status,
     skills: [...selected.entries()].map(([id, v]) => ({ id, req: v.req, unsure: v.unsure })),
-    missing: $('#missing').value.split(',').map(s => s.trim()).filter(Boolean),
+    missing: splitList($('#missing').value),
     notes: $('#notes').value.trim(),
   };
   const open = (cur.rows || []).filter(r => !r.agree && !resolved.has(r.id)).length;

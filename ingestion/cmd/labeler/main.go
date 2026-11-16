@@ -9,6 +9,12 @@
 // read from the database and never written to the repo.
 //
 //	DATABASE_URL=... go run ./cmd/labeler            # then open http://localhost:8090
+//
+// Adjudication mode merges two independent label sets (and the extractor's
+// output) into a final gold set: rows where the annotators agree are accepted,
+// everything else is decided by hand. Output goes to -out (gold.jsonl).
+//
+//	go run ./cmd/labeler -human ../data/eval/labels.jsonl -prelabels ../data/eval/labels_claude.jsonl
 package main
 
 import (
@@ -64,7 +70,7 @@ type LabeledSkill struct {
 type ReviewStats struct {
 	Disagreements int `json:"disagreements"`  // rows where model and extractor differed
 	ChangedSkills int `json:"changed_skills"` // final label differs from the model's
-	ModelSkills   int `json:"model_skills"`
+	ModelSkills   int `json:"model_skills"`   // baseline labels (the human's when adjudicating)
 }
 
 type Label struct {
@@ -76,7 +82,7 @@ type Label struct {
 	Notes       string         `json:"notes"`
 	LabeledAt   string         `json:"labeled_at"`
 	Taxonomy    string         `json:"taxonomy_version"`
-	Annotator   string         `json:"annotator,omitempty"` // human | claude | claude+human
+	Annotator   string         `json:"annotator,omitempty"` // human | claude | claude+human | adjudicated
 	Review      *ReviewStats   `json:"review,omitempty"`
 }
 
@@ -89,6 +95,8 @@ type app struct {
 	labels     map[int64]Label
 	// review mode: independent model pre-labels to adjudicate against the extractor
 	prelabels map[int64]Label
+	// adjudication mode: the human's independent labels (with prelabels as the second annotator)
+	human map[int64]Label
 }
 
 func main() {
@@ -98,7 +106,18 @@ func main() {
 	seed := flag.String("seed", "skillradar-eval-v1", "sampling seed (first run only)")
 	addr := flag.String("addr", "localhost:8090", "listen address (localhost only)")
 	prelabelPath := flag.String("prelabels", "", "review mode: model pre-labels (jsonl) to adjudicate against the extractor")
+	humanPath := flag.String("human", "", "adjudication mode: human labels (jsonl); requires -prelabels")
+	outName := flag.String("out", "", "labels file name inside -dir (default labels.jsonl, gold.jsonl in adjudication mode)")
 	flag.Parse()
+	if *humanPath != "" && *prelabelPath == "" {
+		log.Fatal("-human requires -prelabels (the second annotator)")
+	}
+	if *outName == "" {
+		*outName = "labels.jsonl"
+		if *humanPath != "" {
+			*outName = "gold.jsonl"
+		}
+	}
 
 	ctx := context.Background()
 	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
@@ -108,7 +127,7 @@ func main() {
 	must(err)
 	must(os.MkdirAll(*dir, 0o755))
 
-	a := &app{pool: pool, tax: tax, labelsPath: filepath.Join(*dir, "labels.jsonl"), labels: map[int64]Label{}}
+	a := &app{pool: pool, tax: tax, labelsPath: filepath.Join(*dir, *outName), labels: map[int64]Label{}}
 	samplePath := filepath.Join(*dir, "sample.json")
 	if data, err := os.ReadFile(samplePath); err == nil {
 		must(json.Unmarshal(data, &a.sample))
@@ -126,6 +145,12 @@ func main() {
 		must(err)
 		a.prelabels = pl
 		log.Printf("review mode: %d pre-labels from %s", len(pl), *prelabelPath)
+	}
+	if *humanPath != "" {
+		h, err := readLabels(*humanPath)
+		must(err)
+		a.human = h
+		log.Printf("adjudication mode: %d human labels from %s -> %s", len(h), *humanPath, a.labelsPath)
 	}
 
 	mux := http.NewServeMux()
@@ -235,14 +260,19 @@ func readLabels(path string) (map[int64]Label, error) {
 	return out, nil
 }
 
-// ReviewRow compares the model pre-label with the dictionary extractor.
+// ReviewRow compares the model pre-label (and, when adjudicating, the human
+// label) with the dictionary extractor.
 type ReviewRow struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
 	ModelReq     string `json:"model_req"` // "" = not labeled by the model
 	ModelUnsure  bool   `json:"model_unsure"`
+	HumanReq     string `json:"human_req,omitempty"` // adjudication mode only
+	HumanUnsure  bool   `json:"human_unsure,omitempty"`
 	ExtractorReq string `json:"extractor_req"` // "" = not found by the extractor
 	Agree        bool   `json:"agree"`
+	// Accept is the label taken without review when Agree is true ("" = absent).
+	Accept string `json:"accept"`
 }
 
 func (a *app) review(ctx context.Context, versionID int64) (Label, []ReviewRow, error) {
@@ -281,9 +311,24 @@ func (a *app) review(ctx context.Context, versionID int64) (Label, []ReviewRow, 
 	for id, req := range ext {
 		get(id).ExtractorReq = req
 	}
+	if a.human != nil {
+		for _, s := range a.human[versionID].Skills {
+			r := get(s.ID)
+			r.HumanReq, r.HumanUnsure = s.Req, s.Unsure
+		}
+	}
 	out := make([]ReviewRow, 0, len(byID))
 	for _, r := range byID {
-		r.Agree = r.ModelReq == r.ExtractorReq && !r.ModelUnsure
+		if a.human != nil {
+			// The two annotators decide; the extractor only adds candidates
+			// that both of them may have overlooked, so an extractor-only row
+			// is still reviewed.
+			r.Agree = r.HumanReq == r.ModelReq && !r.HumanUnsure && !r.ModelUnsure && (r.HumanReq != "" || r.ExtractorReq == "")
+			r.Accept = r.HumanReq
+		} else {
+			r.Agree = r.ModelReq == r.ExtractorReq && !r.ModelUnsure
+			r.Accept = r.ModelReq
+		}
 		out = append(out, *r)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -367,7 +412,10 @@ func (a *app) item(w http.ResponseWriter, r *http.Request) {
 	label, has := a.labels[it.VersionID]
 	a.mu.Unlock()
 	resp := map[string]any{"index": i, "item": it, "text": text, "text_sha": hex.EncodeToString(sum[:8]),
-		"label": label, "has_label": has, "review": a.prelabels != nil}
+		"label": label, "has_label": has, "review": a.prelabels != nil, "adjudicate": a.human != nil}
+	if a.human != nil {
+		resp["human"] = a.human[it.VersionID]
+	}
 	if a.prelabels != nil {
 		pre, rows, err := a.review(r.Context(), it.VersionID)
 		if err != nil {
@@ -410,6 +458,9 @@ func (a *app) saveLabel(w http.ResponseWriter, r *http.Request) {
 	l.Annotator = "human"
 	if a.prelabels != nil {
 		l.Annotator = "claude+human"
+		if a.human != nil {
+			l.Annotator = "adjudicated"
+		}
 		_, rows, err := a.review(r.Context(), it.VersionID)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -424,11 +475,15 @@ func (a *app) saveLabel(w http.ResponseWriter, r *http.Request) {
 			if !row.Agree {
 				st.Disagreements++
 			}
-			if row.ModelReq != "" {
+			base := row.ModelReq // adjudication: changes are counted against the human's labels
+			if a.human != nil {
+				base = row.HumanReq
+			}
+			if base != "" {
 				st.ModelSkills++
 			}
 			f, inFinal := final[row.ID]
-			if (row.ModelReq == "") == inFinal || (inFinal && f.Req != row.ModelReq) {
+			if (base == "") == inFinal || (inFinal && f.Req != base) {
 				st.ChangedSkills++
 			}
 		}

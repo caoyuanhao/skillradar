@@ -1,8 +1,8 @@
 // Command evaluate scores skill extraction against the human-labeled set.
 //
 //	DATABASE_URL=... go run ./cmd/evaluate \
-//	    -gold ../data/eval/labels.jsonl \
-//	    -annotator ../data/private/labels_claude.jsonl \
+//	    -gold ../data/eval/gold.jsonl \
+//	    -annotator ../data/eval/labels_claude.jsonl \
 //	    -out ../docs/eval/skill-extraction-eval.md
 //
 // Systems compared against the gold labels:
@@ -207,7 +207,7 @@ func score(name string, tax *skills.Taxonomy, gold map[int64]label, preds map[in
 
 func main() {
 	goldPath := flag.String("gold", "../data/eval/labels.jsonl", "gold labels (human)")
-	annotPath := flag.String("annotator", "", "optional second annotator to compare (e.g. ../data/private/labels_claude.jsonl)")
+	annotPath := flag.String("annotator", "", "optional second annotator to compare (e.g. ../data/eval/labels_claude.jsonl)")
 	taxPath := flag.String("taxonomy", "../data/skills/taxonomy.yaml", "taxonomy")
 	outPath := flag.String("out", "", "write a Markdown report here")
 	examples := flag.Int("examples", 0, "print up to N error contexts per system to stdout")
@@ -290,9 +290,9 @@ func main() {
 				inTax++
 			}
 		}
-		for _, m := range l.Missing {
+		for _, m := range splitMissing(l.Missing) {
 			outTax++
-			missingTerms[strings.ToLower(strings.TrimSpace(m))]++
+			missingTerms[strings.ToLower(m)]++
 		}
 	}
 
@@ -436,4 +436,18 @@ func must(err error) {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+// splitMissing splits free-text entries that hold several terms separated by
+// ASCII or full-width commas / semicolons.
+func splitMissing(in []string) []string {
+	var out []string
+	for _, m := range in {
+		for _, t := range strings.FieldsFunc(m, func(r rune) bool { return strings.ContainsRune(",，;；、", r) }) {
+			if t = strings.TrimSpace(t); t != "" {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
 }

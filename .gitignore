@@ -46,3 +46,6 @@ coverage/
 # data (large / private)
 data/raw/
 data/private/
+
+# Personal resume files (contain contact details)
+Resume_*

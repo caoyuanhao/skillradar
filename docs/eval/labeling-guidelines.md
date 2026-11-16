@@ -21,9 +21,15 @@ Label every **concrete technical skill** that the posting asks for or mentions *
    - `mentioned` — responsibilities, team or role description, anywhere else about the job.
 5. **Do not label** skills that appear only in the company's generic "About us" text, benefits, or legal/EEO text.
 6. Ignore soft skills, degrees, years of experience, spoken languages, and generic words ("software", "data", "AI" alone, "cloud-based products").
-7. A real technical skill that is **not in the taxonomy** goes in `missing` (free text, canonical name).
-8. **Unsure** whether something is a skill, or which skill it is → label your best guess and mark it `unsure`. Unsure labels are excluded from both false positives and false negatives in the metrics and reported separately.
-9. A posting that is not really technical, or is unreadable, is `skipped`.
+7. **Lists count.** "Proficiency in a language such as Python, Java or C++" → label each named item, at that section's level. The list is how the posting states the skills.
+8. **Broad concepts** (observability, code review, cloud computing, open source, performance optimization, …) count when the job asks for or involves them ("instrument services for observability", "participate in code reviews"). They do not count when they only describe the company, product or team ("our open-source platform").
+9. A real technical skill that is **not in the taxonomy** goes in `missing` (free text, canonical name).
+10. **Unsure** whether something is a skill, or which skill it is → label your best guess and mark it `unsure`. Unsure labels are excluded from both false positives and false negatives in the metrics and reported separately.
+11. A posting that is not really technical, or is unreadable, is `skipped`.
+
+## Adjudication
+
+The gold set (`gold.jsonl`) is built from two independent annotations (human and Claude, made blind to each other and to the extractor). Labels both annotators agree on are accepted; every other candidate, including skills only the extractor found, is decided by hand in `cmd/labeler -human … -prelabels …`. The pre-adjudication agreement is reported as inter-annotator agreement; the extractor is scored against the adjudicated gold set. Rules 7 and 8 were added after the first blind round, where most disagreements came from them.
 
 ## Label format (`labels.jsonl`, one JSON object per posting)
 

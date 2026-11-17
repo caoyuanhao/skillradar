@@ -211,6 +211,8 @@ func main() {
 	taxPath := flag.String("taxonomy", "../data/skills/taxonomy.yaml", "taxonomy")
 	outPath := flag.String("out", "", "write a Markdown report here")
 	examples := flag.Int("examples", 0, "print up to N error contexts per system to stdout")
+	levels := flag.Bool("levels", false, "print every requirement-level mismatch with its section and heading (local debugging)")
+	labelTaxPath := flag.String("label-taxonomy", "", "taxonomy the gold set was labeled with; skills added later are not scored (reported separately)")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -240,6 +242,7 @@ func main() {
 	ex := skills.NewExtractor(tax)
 	texts := map[int64]string{}
 	extPreds := map[int64]pred{}
+	extMentions := map[int64][]skills.Mention{}
 	bpCache := map[int64]skills.Boilerplate{}
 	for v := range gold {
 		var text string
@@ -255,10 +258,18 @@ func main() {
 			bpCache[company] = bp
 		}
 		p := pred{}
-		for _, h := range ex.ExtractWith(text, bp).Hits {
+		res := ex.ExtractWith(text, bp)
+		extMentions[v] = res.Mentions
+		for _, h := range res.Hits {
 			p[h.SkillID] = string(h.Requirement)
 		}
 		extPreds[v] = p
+	}
+	newSkills := ""
+	if *labelTaxPath != "" {
+		labelTax, err := skills.LoadTaxonomy(*labelTaxPath)
+		must(err)
+		newSkills = dropNewSkills(tax, labelTax, gold, extPreds)
 	}
 	results := []*result{score("Dictionary extractor", tax, gold, extPreds)}
 
@@ -296,11 +307,14 @@ func main() {
 		}
 	}
 
-	report := render(results, tax, len(gold), skipped, inTax, outTax, unsureN, missingTerms, annot, all)
+	report := render(results, tax, len(gold), skipped, inTax, outTax, unsureN, missingTerms, annot, all) + newSkills
 	fmt.Print(report)
 	if *outPath != "" {
 		must(os.WriteFile(*outPath, []byte(report), 0o644))
 		fmt.Printf("\nreport written to %s\n", *outPath)
+	}
+	if *levels {
+		printLevels(gold, extPreds, extMentions, texts)
 	}
 	if *examples > 0 {
 		printExamples(tax, gold, extPreds, texts, *examples)
@@ -450,4 +464,99 @@ func splitMissing(in []string) []string {
 		}
 	}
 	return out
+}
+
+// printLevels lists requirement-level mismatches between gold and extractor:
+// for each mention, the section it was assigned and the heading governing it.
+func printLevels(gold map[int64]label, preds map[int64]pred, mentions map[int64][]skills.Mention, texts map[int64]string) {
+	fmt.Println("\n--- requirement-level mismatches (local debugging only) ---")
+	for v, g := range gold {
+		text := texts[v]
+		lines := strings.Split(text, "\n")
+		secs := skills.LineSections(text)
+		lineOf := func(off int) int { return strings.Count(text[:off], "\n") }
+		heading := func(li int) string {
+			for i := li; i >= 0; i-- {
+				if i < len(secs) && skills.IsHeading(lines[i]) {
+					return strings.TrimSpace(lines[i])
+				}
+			}
+			return "(none)"
+		}
+		for _, s := range g.Skills {
+			pr, ok := preds[v][s.ID]
+			if !ok || s.Unsure || pr == s.Req {
+				continue
+			}
+			fmt.Printf("v%d %-22s gold=%-9s ext=%s\n", v, s.ID, s.Req, pr)
+			for _, m := range mentions[v] {
+				if m.SkillID != s.ID {
+					continue
+				}
+				li := lineOf(m.Start)
+				l := strings.TrimSpace(lines[li])
+				if len(l) > 110 {
+					l = l[:110] + "…"
+				}
+				fmt.Printf("    [%s] under %q: %s\n", m.Section, heading(li), l)
+			}
+		}
+	}
+}
+
+// dropNewSkills removes predictions of skills that did not exist when the gold
+// set was labeled: annotators could not label them, so scoring them would
+// count correct hits as false positives. It returns a report section listing
+// them, with how many match the annotators' "not in taxonomy" notes.
+func dropNewSkills(tax, labelTax *skills.Taxonomy, gold map[int64]label, preds map[int64]pred) string {
+	type hit struct {
+		id        string
+		confirmed bool
+	}
+	var hits []hit
+	for v, p := range preds {
+		notes := strings.ToLower(strings.Join(gold[v].Missing, " | "))
+		for id := range p {
+			if _, ok := labelTax.Get(id); ok {
+				continue
+			}
+			delete(p, id)
+			s, _ := tax.Get(id)
+			confirmed := false
+			for _, t := range append([]string{s.Name}, append(s.Aliases, s.Case...)...) {
+				confirmed = confirmed || (t != "" && strings.Contains(notes, strings.ToLower(t)))
+			}
+			hits = append(hits, hit{id, confirmed})
+		}
+	}
+	if len(hits) == 0 {
+		return ""
+	}
+	byID := map[string][2]int{} // id -> [found, confirmed]
+	confirmed := 0
+	for _, h := range hits {
+		c := byID[h.id]
+		c[0]++
+		if h.confirmed {
+			c[1]++
+			confirmed++
+		}
+		byID[h.id] = c
+	}
+	ids := make([]string, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		return byID[ids[i]][0] > byID[ids[j]][0] || (byID[ids[i]][0] == byID[ids[j]][0] && ids[i] < ids[j])
+	})
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n## Skills added after labeling\n\n%d skills were added to the taxonomy after the gold set was labeled (`%s`), so their %d hits are not scored above. "+
+		"%d of the hits match a term the annotators wrote under \"not in taxonomy\" for that posting.\n\n| Skill | Hits | Matching an annotator note |\n|---|---|---|\n",
+		len(tax.Skills)-len(labelTax.Skills), labelTax.Version, len(hits), confirmed)
+	for _, id := range ids {
+		s, _ := tax.Get(id)
+		fmt.Fprintf(&b, "| %s | %d | %d |\n", s.Name, byID[id][0], byID[id][1])
+	}
+	return b.String()
 }

@@ -124,12 +124,42 @@ func TestRequirementLevels(t *testing.T) {
 	}
 }
 
+func TestLineSectionCues(t *testing.T) {
+	lines := []struct {
+		text string
+		want Section
+	}{
+		{"Core Responsibilities", SectionResponsibility},
+		{"- Build data pipelines", SectionResponsibility},
+		{"- Proficiency with Python, Java or C++", SectionRequired}, // requirement line under responsibilities
+		{"- 5+ years in SRE or DevOps", SectionRequired},
+		{"Requirements", SectionRequired},
+		{"- Degree in statistics (graduate level preferred)", SectionRequired},   // parenthetical aside
+		{"- Experience with APIs, ideally with search systems", SectionRequired}, // mid-line "ideally"
+		{"- Ideally, experience with Rust", SectionPreferred},
+		{"Experience with SwiftUI", SectionRequired}, // content, not a heading
+		{"Experience with scripting (Python, shell). Preferred Skills:", SectionRequired},
+		{"- CI/CD pipelines", SectionPreferred}, // after the glued "Preferred Skills:" heading
+	}
+	var text []string
+	for _, l := range lines {
+		text = append(text, l.text)
+	}
+	got := LineSections(strings.Join(text, "\n"))
+	for i, l := range lines {
+		if got[i] != l.want {
+			t.Errorf("line %d %q: got %v, want %v", i, l.text, got[i], l.want)
+		}
+	}
+}
+
 func TestHeadings(t *testing.T) {
 	cases := map[string]Section{
 		"Requirements":             SectionRequired,
 		"REQUIRED QUALIFICATIONS":  SectionRequired,
 		"What You’ll Bring:":       SectionRequired,
 		"Who you are":              SectionRequired,
+		"Your Story":               SectionRequired,
 		"Preferred Qualifications": SectionPreferred,
 		"Nice to have":             SectionPreferred,
 		"Bonus points":             SectionPreferred,
@@ -150,6 +180,9 @@ func TestHeadings(t *testing.T) {
 	for _, notHeading := range []string{
 		"We are looking for someone with 5 years of experience building systems.",
 		"- Requirements gathering with stakeholders",
+		"Experience with SwiftUI",
+		"Hands-on experience with FPGA or SoC development",
+		"5+ years of experience",
 		"",
 	} {
 		if s, ok := classifyHeading(notHeading); ok {
@@ -222,6 +255,28 @@ func TestRepoTaxonomy(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("repo taxonomy missed %q (got %v)", want, got)
+		}
+	}
+
+	// Regression cases from the adjudicated evaluation set.
+	for text, want := range map[string][]string{
+		"Good coding skills on C/C++ and Python.":                        {"c", "cpp", "python"},
+		"Active TS/SCI clearance required. Experience with Python.":      {"python"},
+		"Experience with control system modeling and Python.":            {"control-systems", "python"},
+		"Run experimentation on robotics workloads with Python.":         {"python", "robotics"},
+		"Familiar with Cadence Virtuoso, Spectre and HSPICE simulation.": {"circuit-simulation"},
+	} {
+		got := map[string]bool{}
+		for _, g := range ids(e.Extract(text)) {
+			got[g] = true
+		}
+		for _, w := range want {
+			if !got[w] {
+				t.Errorf("%q: missing %q (got %v)", text, w, got)
+			}
+		}
+		if len(got) != len(want) {
+			t.Errorf("%q: got %v, want exactly %v", text, got, want)
 		}
 	}
 }

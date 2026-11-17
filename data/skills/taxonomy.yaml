@@ -42,12 +42,12 @@ skills:
   - {id: python, name: Python, cat: language, aliases: [python3, "python 3"]}
   - {id: java, name: Java, cat: language, aliases: [java8, "java 8", java11, "java 11", java17, "java 17"]}
   - {id: javascript, name: JavaScript, cat: language, aliases: [ecmascript, es6], case: [JS]}
-  - {id: typescript, name: TypeScript, cat: language, case: [TS]}
+  - {id: typescript, name: TypeScript, cat: language, case: [TS], exclude: ['\bTS\s*/\s*SCI\b', '\bTS\s+(clearance|level)']}
   - {id: go, name: Go, cat: language, aliases: [golang], ctx: [Go]}
   - {id: rust, name: Rust, cat: language, case: [Rust], aliases: [rustlang]}
   - {id: c, name: C, cat: language, ctx: [C],
-     exclude: ['(?i)series\s+c\b', '(?i)\bc[-\s]?(suite|level|corp|section)', '(?i)vitamin\s+c', '\bC\s*/\s*C\+\+', '(?i)\bc\s*(\+|plus)\s*(\+|plus)', '\b[A-Z]\.\s?C\.', '(?i)\bclass\s+c\b']}
-  - {id: cpp, name: C++, cat: language, aliases: ["c++11", "c++14", "c++17", "c++20", "c/c++", cpp]}
+     exclude: ['(?i)series\s+c\b', '(?i)\bc[-\s]?(suite|level|corp|section)', '(?i)vitamin\s+c', '(?i)\bc\s*(\+|plus)\s*(\+|plus)', '\b[A-Z]\.\s?C\.', '(?i)\bclass\s+c\b']}
+  - {id: cpp, name: C++, cat: language, aliases: ["c++11", "c++14", "c++17", "c++20", cpp]}
   - {id: csharp, name: "C#", cat: language, aliases: [csharp, "c sharp"]}
   - {id: kotlin, name: Kotlin, cat: language}
   - {id: swift, name: Swift, cat: language, ctx: [Swift], aliases: [swiftlang]}
@@ -203,7 +203,7 @@ skills:
   - {id: looker, name: Looker, cat: analytics}
   - {id: excel, name: Excel, cat: analytics, aliases: ["microsoft excel", "ms excel"], case: [Excel], exclude: ['Excel\s+(at|in)\b']}
   - {id: statistics, name: Statistics, cat: analytics, aliases: ["statistical analysis", "statistical modeling", "statistical modelling", "statistical methods", "applied statistics"]}
-  - {id: ab-testing, name: A/B Testing, cat: analytics, aliases: ["a/b testing", "a/b tests", "ab testing", "experimentation"]}
+  - {id: ab-testing, name: A/B Testing, cat: analytics, aliases: ["a/b testing", "a/b tests", "ab testing", "split testing", "online experimentation", "experimentation platform"]}
   - {id: data-visualization, name: Data Visualization, cat: analytics, aliases: ["data visualization", "data visualisation"]}
   - {id: sas, name: SAS, cat: analytics, case: [SAS]}
   - {id: spss, name: SPSS, cat: analytics}
@@ -268,6 +268,8 @@ skills:
   - {id: rds, name: RDS, cat: cloud, parent: aws, case: [RDS], aliases: ["amazon rds", aurora]}
   - {id: cloudformation, name: CloudFormation, cat: cloud, parent: aws, aliases: [cdk, "aws cdk"]}
   - {id: iam, name: IAM, cat: cloud, case: [IAM], aliases: ["identity and access management"]}
+  - {id: active-directory, name: Active Directory, cat: security, aliases: ["active directory", "azure ad", "entra id"]}
+  - {id: okta, name: Okta, cat: security}
   - {id: cloud-computing, name: Cloud Computing, cat: cloud, aliases: ["cloud computing", "cloud infrastructure", "cloud platforms", "cloud services", "cloud-native", "cloud native"]}
   - {id: cloudflare, name: Cloudflare, cat: cloud, case: [Cloudflare]}
   - {id: vercel, name: Vercel, cat: cloud}
@@ -298,6 +300,10 @@ skills:
   - {id: github, name: GitHub, cat: devops}
   - {id: gitlab, name: GitLab, cat: devops}
   - {id: linux, name: Linux, cat: devops, aliases: [ubuntu, centos, rhel, debian]}
+  - {id: windows, name: Windows, cat: devops, case: [Windows], aliases: ["windows server", "microsoft windows"]}
+  - {id: macos, name: macOS, cat: devops, aliases: [macos, "mac os"]}
+  - {id: nix, name: Nix, cat: devops, case: [Nix, NixOS]}
+  - {id: buildkite, name: Buildkite, cat: devops}
   - {id: unix, name: Unix, cat: devops}
   - {id: devops, name: DevOps, cat: devops, aliases: [devsecops]}
   - {id: sre, name: Site Reliability Engineering, cat: devops, case: [SRE], aliases: ["site reliability engineering", "site reliability", slos, slis, "error budgets", "service level objectives"]}
@@ -382,15 +388,25 @@ skills:
   - {id: pcb, name: PCB Design, cat: hardware, aliases: [pcb, pcbs, "pcb design", altium, kicad, "schematic capture"]}
   - {id: eda, name: EDA Tools, cat: hardware, aliases: [cadence, synopsys, "eda tools"]}
   - {id: analog-design, name: Analog/Mixed-Signal Design, cat: hardware, aliases: ["analog design", "mixed-signal", "mixed signal", spice, ltspice]}
+  - {id: circuit-simulation, name: Circuit Simulation, cat: hardware, parent: analog-design, aliases: [virtuoso, "cadence virtuoso", spectre, hspice, "circuit simulation"]}
+  - {id: data-converters, name: ADC/DAC Design, cat: hardware, parent: analog-design, aliases: ["analog-to-digital", "digital-to-analog", "data converters", "data converter"], case: [ADC, ADCs, DAC, DACs]}
+  - {id: pll, name: PLL Design, cat: hardware, parent: analog-design, case: [PLL, PLLs], aliases: ["phase-locked loop", "phase-locked loops", "phase locked loop"]}
   - {id: rf, name: RF Engineering, cat: hardware, aliases: ["rf engineering", "rf design", "radio frequency", antenna], case: [RF]}
   - {id: power-electronics, name: Power Electronics, cat: hardware}
   - {id: signal-processing, name: Signal Processing, cat: hardware, aliases: [dsp, "digital signal processing"]}
   - {id: robotics, name: Robotics, cat: hardware, aliases: [ros, ros2, "robot operating system"]}
-  - {id: control-systems, name: Control Systems, cat: hardware, aliases: ["control theory", "controls engineering", simulink]}
+  - {id: control-systems, name: Control Systems, cat: hardware, aliases: ["control system", "control theory", "controls engineering", "feedback control", "motor control", "motion control", simulink]}
   - {id: computer-architecture, name: Computer Architecture, cat: hardware, aliases: ["computer architecture", "cpu architecture", "gpu architecture"]}
   - {id: cad, name: CAD, cat: hardware, case: [CAD], exclude: ['\d[\d,.]*\s*[kK]?\s*CAD\b', '\bCAD\s*\$?\s*\d', '\(CAD\)', '\bCAD\s*(per|/)\s*(year|hour|annum)'], aliases: [solidworks, autocad, "fusion 360", catia, "siemens nx", creo]}
-  - {id: plc, name: PLC, cat: hardware, case: [PLC], aliases: [plcs, scada]}
+  - {id: plc, name: PLC, cat: hardware, case: [PLC], aliases: [plcs]}
   - {id: labview, name: LabVIEW, cat: hardware}
+  - {id: autosar, name: AUTOSAR, cat: hardware}
+  - {id: mqtt, name: MQTT, cat: hardware}
+  - {id: scada, name: SCADA, cat: hardware, case: [SCADA], aliases: ["ignition scada"]}
+  - {id: qnx, name: QNX, cat: hardware, aliases: [qnx]}
+  - {id: vxworks, name: VxWorks, cat: hardware}
+  - {id: jtag, name: JTAG, cat: hardware, case: [JTAG], aliases: ["in-circuit debugger", "in-circuit debuggers"]}
+  - {id: lab-equipment, name: Lab Test Equipment, cat: hardware, aliases: [oscilloscope, oscilloscopes, "logic analyzer", "logic analyzers", "spectrum analyzer", "spectrum analyzers"]}
   - {id: gpu, name: GPUs, cat: hardware, case: [GPU, GPUs], aliases: ["gpu clusters", "gpu infrastructure"]}
   - {id: iot, name: IoT, cat: hardware, case: [IoT, IOT], aliases: ["internet of things"]}
   - {id: embedded-protocols, name: Embedded Protocols, cat: hardware, parent: embedded-systems, aliases: [i2c, uart, "can bus", canbus, "spi/i2c", modbus, ethercat], case: [SPI]}

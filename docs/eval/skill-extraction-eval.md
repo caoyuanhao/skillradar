@@ -1,6 +1,6 @@
 # Skill extraction evaluation
 
-Generated 2026-11-15. Taxonomy `f59c34b8e07f` (348 skills).
+Generated 2026-11-16. Taxonomy `70bc9b2df9aa` (364 skills).
 
 Gold set: **49 postings** labeled by a human (1 skipped as non-technical/unreadable), 453 confident skill labels, 0 marked unsure (excluded from scoring). Guidelines: [labeling-guidelines.md](labeling-guidelines.md).
 
@@ -8,7 +8,7 @@ Gold set: **49 postings** labeled by a human (1 skipped as non-technical/unreada
 
 | System | Precision | Recall | F1 | Lenient F1 ¹ | Requirement level accuracy ² |
 |---|---|---|---|---|---|
-| Dictionary extractor | 98.8% | 93.6% | **96.1%** | 96.1% | 83.7% |
+| Dictionary extractor | 99.8% | 94.0% | **96.8%** | 96.8% | 91.5% |
 | Second annotator (Claude) | 94.3% | 90.9% | **92.6%** | 92.6% | 93.9% |
 
 ¹ A parent/child skill counts as a match (gold Next.js, predicted React).  
@@ -16,22 +16,22 @@ Gold set: **49 postings** labeled by a human (1 skipped as non-technical/unreada
 
 ## Dictionary extractor
 
-TP 424 · FP 5 · FN 29.
+TP 426 · FP 1 · FN 27.
 
 Requirement level confusion (rows = gold, columns = predicted):
 
 | | required | preferred | mentioned |
 |---|---|---|---|
-| **required** | 165 | 8 | 38 |
-| **preferred** | 19 | 109 | 0 |
-| **mentioned** | 2 | 2 | 81 |
+| **required** | 198 | 4 | 12 |
+| **preferred** | 14 | 114 | 0 |
+| **mentioned** | 4 | 2 | 78 |
 
 By category:
 
 | Category | P | R | F1 | TP/FP/FN |
 |---|---|---|---|---|
-| Programming languages | 96.1% | 93.7% | 94.9% | 74/3/5 |
-| Hardware, embedded & EDA | 100.0% | 93.4% | 96.6% | 57/0/4 |
+| Programming languages | 100.0% | 97.5% | 98.7% | 77/0/2 |
+| Hardware, embedded & EDA | 100.0% | 95.1% | 97.5% | 58/0/3 |
 | Systems & CS fundamentals | 100.0% | 83.3% | 90.9% | 45/0/9 |
 | DevOps & CI/CD | 100.0% | 100.0% | 100.0% | 33/0/0 |
 | Machine learning | 100.0% | 93.3% | 96.6% | 28/0/2 |
@@ -42,7 +42,7 @@ By category:
 | Data engineering | 100.0% | 100.0% | 100.0% | 18/0/0 |
 | Backend frameworks & APIs | 100.0% | 100.0% | 100.0% | 14/0/0 |
 | Containers & orchestration | 100.0% | 100.0% | 100.0% | 13/0/0 |
-| Analytics & BI | 90.9% | 100.0% | 95.2% | 10/1/0 |
+| Analytics & BI | 100.0% | 80.0% | 88.9% | 8/0/2 |
 | Monitoring & observability | 100.0% | 100.0% | 100.0% | 10/0/0 |
 | Frontend & web | 100.0% | 100.0% | 100.0% | 8/0/0 |
 | Testing & QA | 83.3% | 71.4% | 76.9% | 5/1/2 |
@@ -51,9 +51,9 @@ By category:
 | Mobile | 100.0% | 100.0% | 100.0% | 4/0/0 |
 | Business software | 100.0% | 100.0% | 100.0% | 2/0/0 |
 
-Most frequent misses (FN): C (3), Control Systems (3), System Design (3), Distributed Systems (2), Model Inference & Serving (2), Computer Networking (2), AI Agents (1), AI Coding Tools (1), API Design (1), Bash (1), Cloud Computing (1), Code Review (1), C# (1), Embedded Systems (1), LLM Evaluation (1)
+Most frequent misses (FN): System Design (3), A/B Testing (2), Distributed Systems (2), Model Inference & Serving (2), Computer Networking (2), AI Agents (1), AI Coding Tools (1), API Design (1), Bash (1), Cloud Computing (1), Code Review (1), Control Systems (1), C# (1), Embedded Systems (1), LLM Evaluation (1)
 
-Most frequent false positives (FP): TypeScript (3), A/B Testing (1), Performance Testing (1)
+Most frequent false positives (FP): Performance Testing (1)
 
 ## Second annotator (Claude)
 
@@ -98,11 +98,33 @@ Most frequent false positives (FP): Computer Networking (4), Cybersecurity (2), 
 
 ## Taxonomy coverage
 
-Of the technical skills the human found, 453 map to the taxonomy and 125 do not (78.4% coverage). Most frequent missing terms: full-stack (3), ic (2), ts/sci (2), windows (2), a2b (1), active directory (1), advanced cmos (1), advanced networking (1), amplifiers (1), analog-to-digital (adc) (1), and in-circuit debuggers (1), apis (1), applied math (1), autosar (1), backup power (1), bandgap reference (1), bastion hosts (1), bazel and nix (1), bt audio (1), buildkite (1).
+Of the technical skills the human found, 453 map to the taxonomy and 125 do not (78.4% coverage). Most frequent missing terms: full-stack (3), ic (2), ts/sci (2), Windows (2), a2b (1), active directory (1), advanced cmos (1), advanced networking (1), amplifiers (1), analog-to-digital (adc) (1), and in-circuit debuggers (1), apis (1), applied math (1), AUTOSAR (1), backup power (1), bandgap reference (1), bastion hosts (1), bazel and nix (1), bt audio (1), Buildkite (1).
 
 ## Annotator agreement
 
 Human vs. Claude agree on skip/keep for 48 of 50 postings. Skill-level agreement is the second annotator's F1 above.
+
+## Skills added after labeling
+
+16 skills were added to the taxonomy after the gold set was labeled (`f59c34b8e07f`), so their 25 hits are not scored above. 17 of the hits match a term the annotators wrote under "not in taxonomy" for that posting.
+
+| Skill | Hits | Matching an annotator note |
+|---|---|---|
+| macOS | 3 | 1 |
+| Windows | 3 | 2 |
+| Active Directory | 2 | 1 |
+| Circuit Simulation | 2 | 1 |
+| ADC/DAC Design | 2 | 1 |
+| JTAG | 2 | 2 |
+| Lab Test Equipment | 2 | 2 |
+| PLL Design | 2 | 1 |
+| AUTOSAR | 1 | 1 |
+| Buildkite | 1 | 1 |
+| MQTT | 1 | 1 |
+| Nix | 1 | 1 |
+| Okta | 1 | 1 |
+| QNX | 1 | 0 |
+| SCADA | 1 | 1 |
 
 ## How the gold set was built
 
@@ -124,3 +146,17 @@ Against the gold set: human blind labels F1 67.8% (P 88.9%, R 54.7%), Claude F1 
 ### Caveat: the extractor score is optimistic
 
 The extractor's output was visible during adjudication, which can anchor decisions toward it. In particular, 28 gold labels came from candidates neither annotator chose. Its precision here (98.8%) should be read as an upper bound. A held-out set adjudicated *without* the extractor column is the planned unbiased check.
+
+## Round 2: fixes driven by this set
+
+| | Precision | Recall | F1 | Requirement level accuracy |
+|---|---|---|---|---|
+| Round 1 extractor | 98.8% | 93.6% | 96.1% | 83.7% |
+| Round 2 extractor | 99.8% | 94.0% | 96.8% | 91.5% |
+
+Changes:
+
+- **Sections.** "Your Story" and similar headings are requirement sections. Short lines such as "Experience with SwiftUI" are list content, not headings. Requirement-style lines ("5+ years in…", "Proficiency with…") under a responsibilities heading count as required. A "preferred" inside parentheses, or a mid-sentence "ideally", no longer downgrades a whole line. A heading glued to the end of a line ("… shell). Preferred Skills:") now switches the section.
+- **Taxonomy.** "C/C++" now yields both C and C++. "TS/SCI" (a US security clearance) no longer counts as TypeScript; across the corpus this removed about 1,600 false TypeScript hits. "Experimentation" alone no longer maps to A/B Testing. 16 skills were added from the annotators' notes (see above).
+
+These fixes were tuned on the same 50 postings they are scored on, so Round 2 numbers are optimistic. The next step is a fresh held-out set, labeled under the current guidelines and adjudicated without the extractor's output.

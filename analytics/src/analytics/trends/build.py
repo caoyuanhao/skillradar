@@ -1,0 +1,279 @@
+"""Build the trend tables (schema: ingestion migration 00004_trends.sql).
+
+    uv run python -m analytics.trends.build            # every week since tracking began
+    uv run python -m analytics.trends.build --weeks 1  # only the current week
+
+Idempotent: each week is deleted and rebuilt in one transaction, so a daily
+run keeps the current week fresh and earlier weeks reflect the latest
+extraction (taxonomy changes re-extract the corpus).
+
+Counting unit is a role (company + normalized title); see the migration.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+from datetime import UTC, date, datetime, timedelta
+
+import psycopg
+
+from ..skill_discovery.run import REPO, load_dotenv
+
+# Minimum support for stored co-occurrence pairs and company stacks.
+MIN_PAIR_ROLES = 15
+MIN_COMPANY_ROLES = 3
+
+# Roles for one week: the latest version of every job open at any time
+# during [start, end), collapsed to (company, normalized title).
+ROLES_SQL = """
+CREATE TEMP TABLE w_versions ON COMMIT DROP AS
+SELECT DISTINCT ON (j.id)
+       j.id AS job_id, j.company_id,
+       lower(btrim(regexp_replace(j.title, '\\s+', ' ', 'g'))) AS title,
+       v.id AS version_id, j.first_seen_at
+FROM ingestion.jobs j
+JOIN ingestion.job_versions v ON v.job_id = j.id AND v.captured_at < %(end)s
+WHERE j.first_seen_at < %(end)s
+  AND (j.closed_at IS NULL OR j.closed_at >= %(start)s)
+ORDER BY j.id, v.version_no DESC;
+
+CREATE TEMP TABLE w_roles ON COMMIT DROP AS
+SELECT row_number() OVER () AS role_id, r.*
+FROM (
+    SELECT w.company_id, w.title,
+           mode() WITHIN GROUP (ORDER BY p.family) AS family,
+           mode() WITHIN GROUP (ORDER BY p.level)  AS level,
+           bool_or(p.is_tech)                      AS is_tech,
+           min(w.first_seen_at) >= %(start)s AND %(start)s > %(tracking_start)s AS is_new,
+           array_agg(w.version_id)                 AS versions
+    FROM w_versions w
+    JOIN skills.job_profiles p ON p.job_version_id = w.version_id
+    GROUP BY w.company_id, w.title
+) r;
+ANALYZE w_roles;
+
+CREATE TEMP TABLE w_role_skills ON COMMIT DROP AS
+SELECT r.role_id, s.skill_id,
+       max(CASE s.requirement WHEN 'required' THEN 3 WHEN 'preferred' THEN 2 ELSE 1 END) AS rank
+FROM w_roles r
+CROSS JOIN LATERAL unnest(r.versions) AS v(id)
+JOIN skills.job_skills s ON s.job_version_id = v.id
+GROUP BY r.role_id, s.skill_id;
+CREATE INDEX ON w_role_skills (role_id);
+ANALYZE w_role_skills;
+
+-- Each role counts in its own family and level, the 'all' level, and (if
+-- technical) the 'tech' family.
+CREATE TEMP TABLE w_dims ON COMMIT DROP AS
+SELECT r.role_id, r.company_id, r.is_new, r.is_tech, d.family, d.level
+FROM w_roles r,
+LATERAL (VALUES (r.family, r.level), (r.family, 'all'),
+                (CASE WHEN r.is_tech THEN 'tech' END, r.level),
+                (CASE WHEN r.is_tech THEN 'tech' END, 'all')) AS d(family, level)
+WHERE d.family IS NOT NULL;
+ANALYZE w_dims;
+"""
+
+WEEK_SQL = """
+DELETE FROM skills.weekly_totals      WHERE week = %(week)s;
+DELETE FROM skills.skill_weekly_stats WHERE week = %(week)s;
+DELETE FROM skills.skill_cooccurrence WHERE week = %(week)s;
+DELETE FROM skills.company_skill_profile WHERE week = %(week)s;
+
+INSERT INTO skills.weekly_totals (week, cohort, family, level, roles, companies)
+SELECT %(week)s, c.cohort, d.family, d.level, count(*), count(DISTINCT d.company_id)
+FROM w_dims d, LATERAL (VALUES ('open'), (CASE WHEN d.is_new THEN 'new' END)) AS c(cohort)
+WHERE c.cohort IS NOT NULL
+GROUP BY c.cohort, d.family, d.level;
+
+INSERT INTO skills.skill_weekly_stats
+    (week, cohort, family, level, skill_id, roles, roles_required, companies, share)
+SELECT %(week)s, c.cohort, d.family, d.level, s.skill_id,
+       count(*), count(*) FILTER (WHERE s.rank = 3), count(DISTINCT d.company_id),
+       count(*)::real / t.roles
+FROM w_dims d
+JOIN w_role_skills s ON s.role_id = d.role_id
+CROSS JOIN LATERAL (VALUES ('open'), (CASE WHEN d.is_new THEN 'new' END)) AS c(cohort)
+JOIN skills.weekly_totals t
+  ON t.week = %(week)s AND t.cohort = c.cohort AND t.family = d.family AND t.level = d.level
+WHERE c.cohort IS NOT NULL
+GROUP BY c.cohort, d.family, d.level, s.skill_id, t.roles;
+
+-- Co-occurrence over open tech roles.
+WITH tech AS (
+    SELECT s.role_id, s.skill_id FROM w_role_skills s
+    JOIN w_roles r ON r.role_id = s.role_id WHERE r.is_tech
+),
+n AS (SELECT count(DISTINCT role_id)::float8 AS n FROM tech),
+single AS (SELECT skill_id, count(*)::float8 AS c FROM tech GROUP BY skill_id),
+pairs AS (
+    SELECT a.skill_id AS skill_a, b.skill_id AS skill_b, count(*)::float8 AS c
+    FROM tech a JOIN tech b ON a.role_id = b.role_id AND a.skill_id < b.skill_id
+    GROUP BY 1, 2 HAVING count(*) >= %(min_pair)s
+)
+INSERT INTO skills.skill_cooccurrence
+    (week, skill_a, skill_b, roles, lift, pmi, p_b_given_a, p_a_given_b)
+SELECT %(week)s, p.skill_a, p.skill_b, p.c,
+       p.c * n.n / (sa.c * sb.c), ln(p.c * n.n / (sa.c * sb.c)) / ln(2),
+       p.c / sa.c, p.c / sb.c
+FROM pairs p
+JOIN single sa ON sa.skill_id = p.skill_a
+JOIN single sb ON sb.skill_id = p.skill_b
+CROSS JOIN n;
+
+-- Company stacks over open tech roles.
+WITH tech_roles AS (
+    SELECT company_id, count(*) AS n FROM w_roles WHERE is_tech
+    GROUP BY company_id HAVING count(*) >= %(min_company)s
+)
+INSERT INTO skills.company_skill_profile (week, company_id, skill_id, roles, share)
+SELECT %(week)s, r.company_id, s.skill_id, count(*), count(*)::real / t.n
+FROM w_roles r
+JOIN tech_roles t ON t.company_id = r.company_id
+JOIN w_role_skills s ON s.role_id = r.role_id
+WHERE r.is_tech
+GROUP BY r.company_id, s.skill_id, t.n;
+"""
+
+# Published-month cohorts over current versions of every tracked job.
+COHORT_SQL = """
+DELETE FROM skills.skill_monthly_cohorts;
+DELETE FROM skills.monthly_cohort_totals;
+
+CREATE TEMP TABLE c_roles ON COMMIT DROP AS
+SELECT row_number() OVER () AS role_id, r.*
+FROM (
+    SELECT j.company_id,
+           lower(btrim(regexp_replace(j.title, '\\s+', ' ', 'g'))) AS title,
+           date_trunc('month', min(j.source_published_at))::date AS month,
+           mode() WITHIN GROUP (ORDER BY p.family) AS family,
+           bool_or(p.is_tech) AS is_tech,
+           array_agg(v.id) AS versions
+    FROM ingestion.jobs j
+    JOIN ingestion.job_versions v ON v.job_id = j.id AND v.version_no = j.current_version
+    JOIN skills.job_profiles p ON p.job_version_id = v.id
+    WHERE j.source_published_at IS NOT NULL
+    GROUP BY 1, 2
+) r;
+ANALYZE c_roles;
+
+CREATE TEMP TABLE c_dims ON COMMIT DROP AS
+SELECT r.role_id, r.month, d.family
+FROM c_roles r,
+LATERAL (VALUES (r.family), (CASE WHEN r.is_tech THEN 'tech' END)) AS d(family)
+WHERE d.family IS NOT NULL;
+ANALYZE c_dims;
+
+INSERT INTO skills.monthly_cohort_totals (month, family, roles)
+SELECT month, family, count(*) FROM c_dims GROUP BY 1, 2;
+
+CREATE TEMP TABLE c_role_skills ON COMMIT DROP AS
+SELECT DISTINCT r.role_id, s.skill_id
+FROM c_roles r
+CROSS JOIN LATERAL unnest(r.versions) AS v(id)
+JOIN skills.job_skills s ON s.job_version_id = v.id;
+CREATE INDEX ON c_role_skills (role_id);
+ANALYZE c_role_skills;
+
+INSERT INTO skills.skill_monthly_cohorts (month, family, skill_id, roles, companies, share)
+SELECT d.month, d.family, s.skill_id, count(*), count(DISTINCT r.company_id),
+       count(*)::real / t.roles
+FROM c_dims d
+JOIN c_roles r ON r.role_id = d.role_id
+JOIN c_role_skills s ON s.role_id = d.role_id
+JOIN skills.monthly_cohort_totals t ON t.month = d.month AND t.family = d.family
+GROUP BY d.month, d.family, s.skill_id, t.roles;
+"""
+
+
+def run(conn: psycopg.Connection, script: str, params: dict | None = None) -> None:
+    """Execute a multi-statement script one statement at a time (server-side
+    parameter binding allows one statement per call)."""
+    for stmt in script.split(";\n"):
+        code = [line for line in stmt.splitlines() if not line.strip().startswith("--")]
+        if any(line.strip() for line in code):
+            conn.execute(stmt, params)
+
+
+def monday(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def week_bounds(week: date) -> tuple[datetime, datetime]:
+    start = datetime(week.year, week.month, week.day, tzinfo=UTC)
+    return start, start + timedelta(days=7)
+
+
+def build_week(conn: psycopg.Connection, week: date, tracking_start: datetime) -> int:
+    start, end = week_bounds(week)
+    with conn.transaction():
+        run(conn, ROLES_SQL, {"start": start, "end": end, "tracking_start": tracking_start})
+        run(
+            conn,
+            WEEK_SQL,
+            {"week": week, "min_pair": MIN_PAIR_ROLES, "min_company": MIN_COMPANY_ROLES},
+        )
+        (roles,) = conn.execute("SELECT count(*) FROM w_roles").fetchone()
+    return roles
+
+
+def build_cohorts(conn: psycopg.Connection) -> None:
+    with conn.transaction():
+        run(conn, COHORT_SQL)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("--weeks", type=int, default=0, help="rebuild only the last N weeks (0 = all)")
+    ap.add_argument("--no-cohorts", action="store_true", help="skip the published-month cohorts")
+    args = ap.parse_args(argv)
+
+    load_dotenv(REPO / ".env")
+    db = os.environ.get(
+        "DATABASE_URL", "postgresql://skillradar:skillradar@localhost:5432/skillradar"
+    )
+    db = db.replace("postgres://", "postgresql://", 1)
+
+    t0 = time.monotonic()
+    with psycopg.connect(db, autocommit=True) as conn:
+        (tracking_start,) = conn.execute("SELECT min(first_seen_at) FROM ingestion.jobs").fetchone()
+        (taxonomy,) = conn.execute(
+            "SELECT taxonomy_version FROM skills.job_profiles"
+            " GROUP BY 1 ORDER BY count(*) DESC LIMIT 1"
+        ).fetchone()
+        first = monday(tracking_start.astimezone(UTC).date())
+        current = monday(datetime.now(UTC).date())
+        weeks = []
+        w = first
+        while w <= current:
+            weeks.append(w)
+            w += timedelta(days=7)
+        if args.weeks:
+            weeks = weeks[-args.weeks :]
+        total = 0
+        for w in weeks:
+            ts = time.monotonic()
+            roles = build_week(conn, w, tracking_start)
+            total = roles
+            print(f"week {w}: {roles:,} roles ({time.monotonic() - ts:.1f}s)", flush=True)
+        if not args.no_cohorts:
+            ts = time.monotonic()
+            build_cohorts(conn)
+            print(f"published-month cohorts ({time.monotonic() - ts:.1f}s)", flush=True)
+        ms = int((time.monotonic() - t0) * 1000)
+        conn.execute(
+            "INSERT INTO skills.trend_runs (weeks, taxonomy, roles, duration_ms)"
+            " VALUES (%s, %s, %s, %s)",
+            (weeks, taxonomy, total, ms),
+        )
+    print(f"done in {ms / 1000:.1f}s")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

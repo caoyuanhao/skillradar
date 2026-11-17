@@ -122,6 +122,7 @@ skills:
   - {id: protobuf, name: Protocol Buffers, cat: backend, aliases: [protobuf, protobufs]}
   - {id: websockets, name: WebSockets, cat: backend, aliases: [websocket, "web sockets"]}
   - {id: oauth, name: OAuth, cat: backend, aliases: [oauth2, "oauth 2.0", oidc, openid connect]}
+  - {id: sso, name: SSO / SAML, cat: security, case: [SSO, SAML], aliases: ["single sign-on", "single sign on"]}
   - {id: microservices, name: Microservices, cat: backend, aliases: [microservice, micro-services, "microservice architecture", "microservices architecture"]}
   - {id: serverless, name: Serverless, cat: backend}
   - {id: kafka, name: Apache Kafka, cat: backend, aliases: [kafka]}
@@ -190,6 +191,7 @@ skills:
   - {id: parquet, name: Parquet, cat: data-eng}
   - {id: etl, name: ETL/ELT, cat: data-eng, aliases: [etl, elt, "etl/elt", "elt/etl"]}
   - {id: data-pipelines, name: Data Pipelines, cat: data-eng, aliases: ["data pipeline", "data pipelines"], patterns: ['\b(etl|elt|ingestion|streaming|batch|real[- ]time|analytics|data processing) pipelines?\b', '\bpipelines? (to|that) (ingest|process|transform|move)\b']}
+  - {id: data-governance, name: Data Governance, cat: data-eng, aliases: ["data governance", "data lineage", "data stewardship", "data catalog"]}
   - {id: data-warehouse, name: Data Warehousing, cat: data-eng, aliases: ["data warehouse", "data warehouses", "data warehousing"]}
   - {id: data-lake, name: Data Lakes, cat: data-eng, aliases: ["data lake", "data lakes", lakehouse]}
   - {id: fivetran, name: Fivetran, cat: data-eng}
@@ -222,6 +224,7 @@ skills:
   - {id: computer-vision, name: Computer Vision, cat: ml, parent: machine-learning}
   - {id: reinforcement-learning, name: Reinforcement Learning, cat: ml, parent: machine-learning, case: [RL]}
   - {id: recsys, name: Recommender Systems, cat: ml, parent: machine-learning, aliases: ["recommendation systems", "recommendation system", "recommender system", "recommendation engines", "personalization"]}
+  - {id: anomaly-detection, name: Anomaly Detection, cat: ml, aliases: ["anomaly detection", "outlier detection"]}
   - {id: time-series, name: Time Series Analysis, cat: ml, aliases: ["time series", "time-series", forecasting]}
   - {id: feature-engineering, name: Feature Engineering, cat: ml, parent: machine-learning}
   - {id: pytorch, name: PyTorch, cat: ml, aliases: [torch]}
@@ -253,16 +256,17 @@ skills:
   - {id: rlhf, name: RLHF, cat: genai, parent: llm, aliases: ["reinforcement learning from human feedback", dpo]}
   - {id: vlm, name: Vision-Language Models, cat: genai, parent: llm, case: [VLM, VLMs], aliases: ["vision-language models", "vision-language model", "vision language models", "multimodal llms", "multimodal models"]}
   - {id: data-annotation, name: Data Annotation, cat: ml, aliases: ["data annotation", "data labeling", "data labelling", "human data", "annotation guidelines"]}
-  - {id: ai-agents, name: AI Agents, cat: genai, parent: llm, aliases: ["ai agents", "ai agent", agentic, "agentic ai", "llm agents", "multi-agent", "agent frameworks"]}
+  - {id: ai-agents, name: AI Agents, cat: genai, parent: llm, aliases: ["ai agents", "ai agent", agentic, "agentic ai", "llm agents", "multi-agent", "agent frameworks", "agentic workflows", "agentic systems", "multi-agent systems", "agent orchestration", "tool calling", "function calling"]}
   - {id: mcp, name: Model Context Protocol, cat: genai, parent: llm, case: [MCP]}
   - {id: langchain, name: LangChain, cat: genai, parent: llm, aliases: [langgraph]}
   - {id: llamaindex, name: LlamaIndex, cat: genai, parent: llm, aliases: ["llama index"]}
   - {id: openai-api, name: OpenAI API, cat: genai, parent: llm, aliases: ["openai api", "openai apis", "gpt-4", gpt4, "chatgpt api"]}
+  - {id: claude-api, name: Claude, cat: genai, parent: llm, case: [Claude], aliases: ["anthropic api", "claude api", "anthropic claude"]}
   - {id: embeddings, name: Embeddings, cat: genai, aliases: [embeddings, "embedding models", "vector embeddings", "semantic search", "vector search"]}
   - {id: llm-evals, name: LLM Evaluation, cat: genai, parent: llm, aliases: ["llm evaluation", "model evaluation", evals]}
   - {id: diffusion-models, name: Diffusion Models, cat: genai, aliases: ["diffusion models", "stable diffusion"]}
   - {id: vllm, name: vLLM, cat: genai, parent: model-inference}
-  - {id: ai-coding-tools, name: AI Coding Tools, cat: genai, aliases: ["claude code", "github copilot", "ai-assisted development", "ai-assisted coding", "ai coding tools", "ai coding assistants", "ai-powered development tools", windsurf], case: [Copilot], ctx: [Cursor, Codex]}
+  - {id: ai-coding-tools, name: AI Coding Tools, cat: genai, aliases: ["claude code", "github copilot", "ai-assisted development", "ai-assisted coding", "ai coding tools", "ai coding assistants", "ai coding agents", "coding agents", "ai-powered development tools", windsurf], case: [Copilot], ctx: [Cursor, Codex]}
 
   # ---------------------------------------------------------------- cloud
   - {id: aws, name: AWS, cat: cloud, aliases: ["amazon web services"]}
@@ -271,10 +275,10 @@ skills:
   - {id: ec2, name: EC2, cat: cloud, parent: aws}
   - {id: s3, name: S3, cat: cloud, parent: aws, case: [S3], aliases: ["amazon s3", "aws s3"]}
   - {id: aws-lambda, name: AWS Lambda, cat: cloud, parent: aws, aliases: ["aws lambda", "lambda functions"]}
-  - {id: ecs, name: ECS, cat: cloud, parent: aws, case: [ECS], aliases: [fargate]}
-  - {id: rds, name: RDS, cat: cloud, parent: aws, case: [RDS], aliases: ["amazon rds", aurora]}
-  - {id: cloudformation, name: CloudFormation, cat: cloud, parent: aws, aliases: [cdk, "aws cdk"]}
-  - {id: iam, name: IAM, cat: cloud, case: [IAM], aliases: ["identity and access management"]}
+  - {id: ecs, name: ECS, cat: cloud, parent: aws, case: [ECS], aliases: [fargate, "amazon ecs", "aws ecs"]}
+  - {id: rds, name: RDS, cat: cloud, parent: aws, case: [RDS], aliases: ["amazon rds", aurora, "amazon aurora"]}
+  - {id: cloudformation, name: CloudFormation, cat: cloud, parent: aws, aliases: [cdk, "aws cdk", "aws cloudformation"]}
+  - {id: iam, name: IAM, cat: cloud, case: [IAM], aliases: ["identity and access management", "aws iam"]}
   - {id: active-directory, name: Active Directory, cat: security, aliases: ["active directory", "azure ad", "entra id"]}
   - {id: okta, name: Okta, cat: security}
   - {id: cloud-computing, name: Cloud Computing, cat: cloud, aliases: ["cloud computing", "cloud infrastructure", "cloud platforms", "cloud services", "cloud-native", "cloud native"]}
@@ -284,7 +288,7 @@ skills:
 
   # ---------------------------------------------------------------- containers
   - {id: docker, name: Docker, cat: container, aliases: [containerization, dockerfile]}
-  - {id: kubernetes, name: Kubernetes, cat: container, aliases: [k8s, kubectl]}
+  - {id: kubernetes, name: Kubernetes, cat: container, aliases: [k8s, kubectl, "container orchestration"]}
   - {id: eks, name: EKS, cat: container, parent: kubernetes, case: [EKS], aliases: ["amazon eks"]}
   - {id: gke, name: GKE, cat: container, parent: kubernetes, case: [GKE]}
   - {id: aks, name: AKS, cat: container, parent: kubernetes, case: [AKS]}
@@ -298,6 +302,7 @@ skills:
   - {id: ansible, name: Ansible, cat: devops}
   - {id: iac, name: Infrastructure as Code, cat: devops, case: [IaC], aliases: ["infrastructure as code", "infrastructure-as-code"]}
   - {id: cicd, name: CI/CD, cat: devops, case: [CI], aliases: ["ci/cd", "ci / cd", "ci cd", "continuous integration", "continuous delivery", "continuous deployment", "ci pipelines", "cd pipelines"]}
+  - {id: azure-devops, name: Azure DevOps, cat: devops, aliases: ["azure devops", "azure pipelines"]}
   - {id: jenkins, name: Jenkins, cat: devops}
   - {id: github-actions, name: GitHub Actions, cat: devops}
   - {id: gitlab-ci, name: GitLab CI, cat: devops, aliases: [gitlab-ci, "gitlab ci/cd"]}
@@ -351,6 +356,7 @@ skills:
   - {id: integration-testing, name: Integration Testing, cat: testing, aliases: ["integration tests", "end-to-end testing", "e2e testing", "e2e tests"]}
   - {id: qa, name: Quality Assurance, cat: testing, case: [QA], aliases: ["quality assurance", "software testing", "acceptance testing"]}
   - {id: root-cause-analysis, name: Root Cause Analysis, cat: practice, case: [RCA, 8D], aliases: ["root cause analysis", "root-cause analysis", "failure analysis", "5 whys", "fishbone"]}
+  - {id: requirements-engineering, name: Requirements Engineering, cat: practice, aliases: ["requirements management", "requirements traceability", "requirements engineering", "jama connect", "ibm doors"]}
   - {id: test-automation, name: Test Automation, cat: testing, aliases: ["automated testing", "test automation", "automation testing", "test frameworks"]}
   - {id: tdd, name: TDD, cat: testing, aliases: ["test-driven development", "test driven development", bdd]}
   - {id: selenium, name: Selenium, cat: testing}
@@ -418,15 +424,28 @@ skills:
   - {id: lab-equipment, name: Lab Test Equipment, cat: hardware, aliases: [oscilloscope, oscilloscopes, "logic analyzer", "logic analyzers", "spectrum analyzer", "spectrum analyzers"]}
   - {id: gpu, name: GPUs, cat: hardware, case: [GPU, GPUs], aliases: ["gpu clusters", "gpu infrastructure"]}
   - {id: iot, name: IoT, cat: hardware, case: [IoT, IOT], aliases: ["internet of things"]}
-  - {id: embedded-protocols, name: Embedded Protocols, cat: hardware, parent: embedded-systems, aliases: [i2c, uart, "can bus", canbus, "spi/i2c", modbus, ethercat], case: [SPI]}
+  - {id: embedded-protocols, name: Embedded Protocols, cat: hardware, parent: embedded-systems, aliases: [i2c, uart, "can bus", canbus, "spi/i2c", modbus, ethercat, rs-485, rs485, rs-232, rs232, rs-422], case: [SPI], ctx: [CAN], exclude: ['\b(YOU|WE|THEY|I)\s+CAN\b', '\bCAN\s+(YOU|WE|I)\b']}
   - {id: fea, name: Finite Element Analysis, cat: hardware, case: [FEA], aliases: ["finite element analysis", "finite element", ansys, abaqus, nastran, cfd, "computational fluid dynamics"]}
   - {id: gdt, name: "GD&T", cat: hardware, aliases: ["gd&t", "geometric dimensioning and tolerancing", "tolerance analysis"]}
   - {id: dfm, name: Design for Manufacturing, cat: hardware, case: [DFM, DFMA], aliases: ["design for manufacturing", "design for manufacturability", "design for assembly"]}
-  - {id: cnc-cam, name: CNC / CAM, cat: hardware, case: [CNC], aliases: ["cnc machining", "cnc programming", mastercam, "g-code"]}
+  - {id: cnc-cam, name: CNC / CAM, cat: hardware, case: [CNC], aliases: ["cnc machining", "cnc programming", mastercam, "g-code", machining]}
   - {id: metrology, name: Metrology, cat: hardware, case: [CMM], aliases: [metrology, "gauge r&r", "coordinate measuring machine"]}
   - {id: apqp, name: APQP / PPAP, cat: hardware, case: [APQP, PPAP], aliases: ["control plans", "control plan", "production part approval process"]}
   - {id: data-acquisition, name: Data Acquisition, cat: hardware, case: [DAQ], aliases: ["data acquisition"]}
   - {id: environmental-testing, name: Environmental & EOL Testing, cat: hardware, case: [HALT, HASS], aliases: ["environmental testing", "end-of-line testing", "end of line testing", "thermal cycling", "vibration testing"]}
+  - {id: lean-six-sigma, name: Lean / Six Sigma, cat: hardware, case: [DMAIC], aliases: ["six sigma", "lean six sigma", "lean manufacturing", kaizen]}
+  - {id: fmea, name: FMEA, cat: hardware, case: [FMEA, PFMEA, DFMEA], aliases: ["failure mode and effects analysis", "failure modes and effects analysis", "failure mode and effect analysis"]}
+  - {id: spc, name: Statistical Process Control, cat: hardware, case: [SPC], aliases: ["statistical process control"]}
+  - {id: quality-standards, name: AS9100 / ISO 9001, cat: hardware, case: [AS9100, AS9100D, AS 9100], aliases: ["iso 9001", iso9001, "iso 9001:2015"]}
+  - {id: mes, name: Manufacturing Execution Systems, cat: hardware, case: [MES], aliases: ["manufacturing execution system", "manufacturing execution systems"]}
+  - {id: injection-molding, name: Injection Molding, cat: hardware, aliases: ["injection molding", "injection moulding", "injection molded"]}
+  - {id: additive-manufacturing, name: Additive Manufacturing, cat: hardware, aliases: ["3d printing", "additive manufacturing"]}
+  - {id: soldering, name: Soldering, cat: hardware, aliases: [soldering, "ipc-a-610", "j-std-001"]}
+  - {id: signal-integrity, name: Signal & Power Integrity, cat: hardware, aliases: ["signal integrity", "power integrity"]}
+  - {id: bring-up, name: Hardware Bring-up, cat: hardware, aliases: ["board bring-up", "board bringup", "hardware bring-up", "silicon bring-up", "system bring-up"]}
+  - {id: pcie, name: PCIe, cat: hardware, case: [PCIe, PCIE], aliases: ["pci express"]}
+  - {id: avionics, name: Avionics, cat: hardware, aliases: [avionics]}
+  - {id: motion-planning, name: Motion Planning, cat: hardware, parent: robotics, aliases: ["motion planning", "path planning", "trajectory optimization", "trajectory planning"]}
   - {id: plm, name: PLM, cat: hardware, case: [PLM], aliases: ["product lifecycle management", teamcenter, windchill]}
   - {id: hil, name: Hardware-in-the-Loop Testing, cat: hardware, case: [HIL, HITL], aliases: ["hardware-in-the-loop", "hardware in the loop"]}
   - {id: gnc, name: "Guidance, Navigation & Control", cat: hardware, case: [GNC], aliases: ["guidance, navigation, and control", "guidance navigation and control", "guidance, navigation and control"]}

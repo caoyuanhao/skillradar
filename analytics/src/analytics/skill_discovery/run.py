@@ -57,10 +57,13 @@ def load_dotenv(path: Path) -> None:
 
 
 def eval_sample_ids() -> list[int]:
-    p = REPO / "data" / "eval" / "sample.json"
-    if not p.exists():
-        return []
-    return [it["version_id"] for it in json.loads(p.read_text(encoding="utf-8"))["items"]]
+    """Postings of every labeled evaluation set (tuning and held-out), which
+    discovery must not see: taxonomy changes drawn from them would bias the
+    evaluation."""
+    ids: list[int] = []
+    for p in (REPO / "data" / "eval").glob("**/sample.json"):
+        ids += [it["version_id"] for it in json.loads(p.read_text(encoding="utf-8"))["items"]]
+    return ids
 
 
 def select_sample(conn: psycopg.Connection, n: int, seed: str) -> list[Posting]:

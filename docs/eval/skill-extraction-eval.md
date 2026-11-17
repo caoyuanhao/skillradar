@@ -212,3 +212,7 @@ Patterns were added for 8 skills: System Design, API Design, Code Review, Distri
 Corpus-wide (postings with the skill, before → after): API Design 1,092 → 2,019, Computer Networking 2,699 → 4,034, Code Review 4,550 → 5,522, System Design 5,419 → 6,292, Distributed Systems 5,798 → 6,666, Data Pipelines 4,149 → 4,737, Database Internals 503 → 802, Concurrency 2,307 → 2,438. Full re-extraction time rose from 1m36s to 3m59s.
 
 The held-out gain is small: most remaining broad-concept misses are phrased too freely for a regex. Patterns were designed from the corpus, not from held-out contexts, so the held-out recall is still an unbiased figure.
+
+## Round 5: taxonomy expansion from 2,000 LLM-read postings
+
+19 skills and a set of aliases from the Opus 5.5 discovery run (details in [llm-skill-discovery-pilot.md](llm-skill-discovery-pilot.md#expansion-run-2000-postings)); the taxonomy now has 394 skills. The discovery sample excludes both evaluation sets. The held-out set is scored with the taxonomy it was labeled with (`data/eval/holdout/taxonomy-labeling.yaml`, so skills added later do not count): P 95.8%, R 79.5%, **F1 86.9%**, unbiased. Tuning set unchanged at F1 96.9%.

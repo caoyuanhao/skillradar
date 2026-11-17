@@ -46,3 +46,19 @@ Corpus-wide after re-extraction: root cause analysis 4,776 postings, data acquis
 ## Decision
 
 Use Opus 5.5 for discovery: the taxonomy gaps it finds are worth the cost, and a 2,000-posting batch run is about $18. Haiku 5.5 is cheap enough to run on every new posting as a second opinion, but at 83% recall vs. Opus it should not replace the dictionary as the source of truth.
+
+## Expansion run: 2,000 postings
+
+Same prompt and model, Batches API, seed `skillradar-llm-v1` (the 100 pilot postings are the first 100 of the 2,000). The sample now excludes the postings of both labeled evaluation sets, tuning and held-out, so taxonomy changes drawn from it cannot bias either set. 1,899 new calls (1 refusal), 5.09M input / 0.84M output tokens, **$18.55**. Full candidate list: [llm-skill-discovery-2000-claude-opus-5-5.md](llm-skill-discovery-2000-claude-opus-5-5.md).
+
+The 3,570 candidate terms seen in ≥ 2 postings were reviewed from the top. Many are not dictionary misses at all, only names the LLM-to-taxonomy mapper does not recognize ("Microsoft PowerPoint"), so every kept term was first run through `cmd/probe` to confirm the dictionary misses it, then checked on random contexts.
+
+Added (19 skills): Claude, SSO / SAML, Azure DevOps, Data Governance, Anomaly Detection, Requirements Engineering, Lean / Six Sigma, FMEA, Statistical Process Control, AS9100 / ISO 9001, Manufacturing Execution Systems, Injection Molding, Additive Manufacturing, Soldering, Signal & Power Integrity, Hardware Bring-up, PCIe, Avionics, Motion Planning.
+
+New aliases: AWS CloudFormation, Amazon ECS / AWS ECS, AWS IAM, Amazon Aurora, container orchestration (Kubernetes), agentic workflows / systems, multi-agent systems, agent orchestration, tool and function calling (AI Agents), coding agents (AI Coding Tools), RS-232/422/485 and CAN (Embedded Protocols; CAN needs a nearby skill and ignores "YOU CAN"), machining (CNC / CAM).
+
+Rejected or removed: GDPR / CCPA (almost all hits are privacy notices at the end of postings), "data quality" and "data validation" (CRM hygiene, Excel data validation), bare TCP / DHCP (already covered), "Anthropic" alone (appears in customer lists), Transformers (also electrical transformers), Oracle alone (company or ERP), generic terms (data analysis, backend development, APIs, debugging, dashboards, automation), and a cluster of Android library terms that came from one employer's reposts.
+
+Corpus-wide after re-extraction (postings): Claude 2,622, Avionics 2,032, Lean / Six Sigma 1,808, Data Governance 1,608, AS9100 / ISO 9001 1,236, MES 1,147, FMEA 1,127, SSO / SAML 1,086, Soldering 950, Hardware Bring-up 930, Additive Manufacturing 799, SPC 718, PCIe 646, Signal & Power Integrity 635, Requirements Engineering 577, Anomaly Detection 547, Motion Planning 507, Injection Molding 395, Azure DevOps 386.
+
+Regression: tuning set unchanged (P 99.5%, R 94.5%). Held-out set, scored with its labeling-time taxonomy so new skills are not counted: P 95.7% → 95.8%, R 78.7% → 79.5%, F1 86.4% → **86.9%**. Since the discovery sample excludes the held-out postings, this gain is unbiased.

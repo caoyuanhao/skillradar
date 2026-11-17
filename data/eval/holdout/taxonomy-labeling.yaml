@@ -1,0 +1,458 @@
+# SkillRadar skill taxonomy (v1, 2026-11-10).
+#
+# Fields per skill:
+#   id       stable slug (never change once used; data references it)
+#   name     display name; also matched case-insensitively unless it is listed
+#            under `case` or `ctx`
+#   cat      category id (see `categories`)
+#   parent   optional parent skill id, for roll-ups (EKS -> kubernetes)
+#   aliases  matched case-insensitively, on word boundaries
+#   case     matched case-sensitively (e.g. "React" vs "react quickly")
+#   ctx      ambiguous words: case-sensitive AND only counted when another
+#            skill is mentioned nearby (e.g. "Go", "R", "C", "Swift")
+#   exclude  regexes; a match overlapping one of them is dropped
+#            (e.g. "Spring 2027", "R&D", "Series C")
+#
+# Matching is leftmost-longest: "React Native" wins over "React", "C++" over "C".
+
+categories:
+  language: Programming languages
+  frontend: Frontend & web
+  backend: Backend frameworks & APIs
+  mobile: Mobile
+  database: Databases & storage
+  data-eng: Data engineering
+  analytics: Analytics & BI
+  ml: Machine learning
+  genai: Generative AI & LLMs
+  cloud: Cloud platforms
+  container: Containers & orchestration
+  devops: DevOps & CI/CD
+  observability: Monitoring & observability
+  security: Security
+  testing: Testing & QA
+  systems: Systems & CS fundamentals
+  hardware: Hardware, embedded & EDA
+  practice: Engineering practices
+  tool: Developer & collaboration tools
+  business: Business software
+
+skills:
+  # ---------------------------------------------------------------- languages
+  - {id: python, name: Python, cat: language, aliases: [python3, "python 3"]}
+  - {id: java, name: Java, cat: language, aliases: [java8, "java 8", java11, "java 11", java17, "java 17"]}
+  - {id: javascript, name: JavaScript, cat: language, aliases: [ecmascript, es6], case: [JS]}
+  - {id: typescript, name: TypeScript, cat: language, case: [TS], exclude: ['\bTS\s*/\s*SCI\b', '\bTS\s+(clearance|level)']}
+  - {id: go, name: Go, cat: language, aliases: [golang], ctx: [Go]}
+  - {id: rust, name: Rust, cat: language, case: [Rust], aliases: [rustlang]}
+  - {id: c, name: C, cat: language, ctx: [C],
+     exclude: ['(?i)series\s+c\b', '(?i)\bc[-\s]?(suite|level|corp|section)', '(?i)vitamin\s+c', '(?i)\bc\s*(\+|plus)\s*(\+|plus)', '\b[A-Z]\.\s?C\.', '(?i)\bclass\s+c\b']}
+  - {id: cpp, name: C++, cat: language, aliases: ["c++11", "c++14", "c++17", "c++20", cpp]}
+  - {id: csharp, name: "C#", cat: language, aliases: [csharp, "c sharp"]}
+  - {id: kotlin, name: Kotlin, cat: language}
+  - {id: swift, name: Swift, cat: language, ctx: [Swift], aliases: [swiftlang]}
+  - {id: objective-c, name: Objective-C, cat: language, aliases: ["objective c", objc]}
+  - {id: ruby, name: Ruby, cat: language, case: [Ruby]}
+  - {id: php, name: PHP, cat: language}
+  - {id: scala, name: Scala, cat: language}
+  - {id: r, name: R, cat: language, ctx: [R],
+     exclude: ['R\s*&\s*D', 'R\s*/\s*D', '\bR\.\s?[A-Z]', '(?i)\br\s*-\s*\d', '\bR\s+(Labs?|Systems|Group)\b']}
+  - {id: julia, name: Julia, cat: language, ctx: [Julia]}
+  - {id: matlab, name: MATLAB, cat: language}
+  - {id: perl, name: Perl, cat: language}
+  - {id: haskell, name: Haskell, cat: language}
+  - {id: elixir, name: Elixir, cat: language}
+  - {id: erlang, name: Erlang, cat: language}
+  - {id: clojure, name: Clojure, cat: language}
+  - {id: ocaml, name: OCaml, cat: language}
+  - {id: fsharp, name: "F#", cat: language, aliases: [fsharp]}
+  - {id: dart, name: Dart, cat: language, ctx: [Dart]}
+  - {id: lua, name: Lua, cat: language}
+  - {id: zig, name: Zig, cat: language, ctx: [Zig]}
+  - {id: solidity, name: Solidity, cat: language}
+  - {id: cobol, name: COBOL, cat: language}
+  - {id: fortran, name: Fortran, cat: language}
+  - {id: assembly, name: Assembly, cat: language, aliases: ["assembly language", x86 assembly, arm assembly], ctx: [Assembly]}
+  - {id: bash, name: Bash, cat: language, aliases: ["shell scripting", "shell scripts", "shell script", zsh]}
+  - {id: powershell, name: PowerShell, cat: language}
+  - {id: groovy, name: Groovy, cat: language}
+  - {id: vba, name: VBA, cat: language, aliases: ["visual basic"]}
+
+  # ---------------------------------------------------------------- frontend
+  - {id: html, name: HTML, cat: frontend, aliases: [html5]}
+  - {id: css, name: CSS, cat: frontend, aliases: [css3]}
+  - {id: sass, name: Sass, cat: frontend, aliases: [scss], case: [Sass]}
+  - {id: tailwind, name: Tailwind CSS, cat: frontend, aliases: [tailwind, tailwindcss]}
+  - {id: react, name: React, cat: frontend, aliases: [react.js, reactjs, "react js"], case: [React]}
+  - {id: nextjs, name: Next.js, cat: frontend, parent: react, aliases: [nextjs, "next js"]}
+  - {id: vue, name: Vue.js, cat: frontend, aliases: [vue, vuejs, "vue 3"]}
+  - {id: nuxt, name: Nuxt, cat: frontend, parent: vue, aliases: [nuxt.js, nuxtjs]}
+  - {id: angular, name: Angular, cat: frontend, aliases: [angularjs, angular.js]}
+  - {id: svelte, name: Svelte, cat: frontend, aliases: [sveltekit]}
+  - {id: redux, name: Redux, cat: frontend, parent: react}
+  - {id: jquery, name: jQuery, cat: frontend}
+  - {id: webpack, name: Webpack, cat: frontend}
+  - {id: vite, name: Vite, cat: frontend, case: [Vite]}
+  - {id: threejs, name: Three.js, cat: frontend, aliases: [threejs]}
+  - {id: d3, name: D3.js, cat: frontend, aliases: [d3, d3js]}
+  - {id: webgl, name: WebGL, cat: frontend}
+  - {id: webassembly, name: WebAssembly, cat: frontend, aliases: [wasm]}
+  - {id: accessibility, name: Web Accessibility, cat: frontend, aliases: [wcag, a11y, "web accessibility"]}
+
+  # ---------------------------------------------------------------- backend
+  - {id: nodejs, name: Node.js, cat: backend, aliases: [nodejs, "node js"], ctx: [Node]}
+  - {id: express, name: Express.js, cat: backend, parent: nodejs, aliases: [expressjs, express.js]}
+  - {id: nestjs, name: NestJS, cat: backend, parent: nodejs, aliases: [nest.js]}
+  - {id: django, name: Django, cat: backend}
+  - {id: flask, name: Flask, cat: backend}
+  - {id: fastapi, name: FastAPI, cat: backend}
+  - {id: spring, name: Spring, cat: backend, aliases: ["spring framework"], ctx: [Spring],
+     exclude: ['(?i)spring\s*[(’''`]?\s*(20\d\d|\d\d\b|semester|term|quarter|break|season|cohort|intern|co-?op|/\s*summer|and\s+summer|or\s+summer|,\s*summer)', '(?i)(summer|fall|winter)\s*(/|and|or|,)\s*spring']}
+  - {id: spring-boot, name: Spring Boot, cat: backend, parent: spring, aliases: [springboot]}
+  - {id: rails, name: Ruby on Rails, cat: backend, parent: ruby, aliases: [rails, "ruby-on-rails", ror]}
+  - {id: laravel, name: Laravel, cat: backend, parent: php}
+  - {id: dotnet, name: .NET, cat: backend, aliases: [dotnet, ".net core", ".net framework"]}
+  - {id: aspnet, name: ASP.NET, cat: backend, parent: dotnet, aliases: ["asp.net core", "asp.net mvc"]}
+  - {id: rest, name: REST APIs, cat: backend, aliases: [restful, "rest api", "rest apis", "restful api", "restful apis", "restful services"], case: [REST]}
+  - {id: graphql, name: GraphQL, cat: backend}
+  - {id: grpc, name: gRPC, cat: backend}
+  - {id: protobuf, name: Protocol Buffers, cat: backend, aliases: [protobuf, protobufs]}
+  - {id: websockets, name: WebSockets, cat: backend, aliases: [websocket, "web sockets"]}
+  - {id: oauth, name: OAuth, cat: backend, aliases: [oauth2, "oauth 2.0", oidc, openid connect]}
+  - {id: microservices, name: Microservices, cat: backend, aliases: [microservice, micro-services, "microservice architecture", "microservices architecture"]}
+  - {id: serverless, name: Serverless, cat: backend}
+  - {id: kafka, name: Apache Kafka, cat: backend, aliases: [kafka]}
+  - {id: rabbitmq, name: RabbitMQ, cat: backend}
+  - {id: celery, name: Celery, cat: backend, case: [Celery]}
+  - {id: nginx, name: Nginx, cat: backend}
+  - {id: hibernate, name: Hibernate, cat: backend, case: [Hibernate]}
+  - {id: event-driven, name: Event-Driven Architecture, cat: backend, aliases: ["event-driven", "event driven", "event sourcing"]}
+  - {id: message-queues, name: Message Queues, cat: backend, aliases: ["message queue", "message queues", "message broker", "message brokers", "pub/sub", pubsub]}
+
+  # ---------------------------------------------------------------- mobile
+  - {id: ios, name: iOS, cat: mobile, case: [iOS]}
+  - {id: android, name: Android, cat: mobile}
+  - {id: swiftui, name: SwiftUI, cat: mobile, parent: swift}
+  - {id: uikit, name: UIKit, cat: mobile, parent: ios}
+  - {id: jetpack-compose, name: Jetpack Compose, cat: mobile, parent: android, aliases: ["compose ui"]}
+  - {id: react-native, name: React Native, cat: mobile, parent: react, aliases: [react-native]}
+  - {id: flutter, name: Flutter, cat: mobile, parent: dart}
+  - {id: xcode, name: Xcode, cat: mobile}
+  - {id: mvvm, name: MVVM, cat: mobile, aliases: [mvi, viper]}
+
+  # ---------------------------------------------------------------- databases
+  - {id: sql, name: SQL, cat: database, aliases: ["structured query language"]}
+  - {id: postgresql, name: PostgreSQL, cat: database, aliases: [postgres, psql, "postgre sql"]}
+  - {id: mysql, name: MySQL, cat: database, aliases: [mariadb]}
+  - {id: sqlite, name: SQLite, cat: database}
+  - {id: sql-server, name: SQL Server, cat: database, aliases: ["microsoft sql server", "ms sql", mssql, "ms sql server", t-sql, tsql]}
+  - {id: oracle-db, name: Oracle Database, cat: database, aliases: ["oracle database", "oracle db", "pl/sql", plsql, "oracle sql"]}
+  - {id: nosql, name: NoSQL, cat: database}
+  - {id: mongodb, name: MongoDB, cat: database, aliases: [mongo]}
+  - {id: cassandra, name: Cassandra, cat: database, aliases: ["apache cassandra", scylladb]}
+  - {id: dynamodb, name: DynamoDB, cat: database, parent: aws, aliases: ["dynamo db"]}
+  - {id: redis, name: Redis, cat: database}
+  - {id: memcached, name: Memcached, cat: database}
+  - {id: elasticsearch, name: Elasticsearch, cat: database, aliases: ["elastic search"]}
+  - {id: opensearch, name: OpenSearch, cat: database}
+  - {id: neo4j, name: Neo4j, cat: database, aliases: ["graph database", "graph databases"]}
+  - {id: cockroachdb, name: CockroachDB, cat: database}
+  - {id: clickhouse, name: ClickHouse, cat: database}
+  - {id: firebase, name: Firebase, cat: database, aliases: [firestore]}
+  - {id: supabase, name: Supabase, cat: database}
+  - {id: vector-db, name: Vector Databases, cat: database, aliases: ["vector database", "vector databases", "vector db", "vector dbs", "vector store", "vector stores"]}
+  - {id: pinecone, name: Pinecone, cat: database, parent: vector-db}
+  - {id: weaviate, name: Weaviate, cat: database, parent: vector-db}
+  - {id: milvus, name: Milvus, cat: database, parent: vector-db}
+  - {id: pgvector, name: pgvector, cat: database, parent: vector-db}
+  - {id: snowflake, name: Snowflake, cat: database, case: [Snowflake]}
+  - {id: bigquery, name: BigQuery, cat: database, parent: gcp, aliases: ["big query"]}
+  - {id: redshift, name: Redshift, cat: database, parent: aws, aliases: ["amazon redshift"]}
+  - {id: databricks, name: Databricks, cat: data-eng}
+  - {id: database-design, name: Database Design, cat: database, aliases: ["database design", "data modeling", "data modelling", "schema design"]}
+
+  # ---------------------------------------------------------------- data engineering
+  - {id: spark, name: Apache Spark, cat: data-eng, aliases: ["apache spark", "spark sql", "spark streaming"], ctx: [Spark]}
+  - {id: pyspark, name: PySpark, cat: data-eng, parent: spark}
+  - {id: hadoop, name: Hadoop, cat: data-eng, aliases: [hdfs, mapreduce]}
+  - {id: hive, name: Hive, cat: data-eng, aliases: ["apache hive"], ctx: [Hive]}
+  - {id: airflow, name: Apache Airflow, cat: data-eng, aliases: [airflow]}
+  - {id: dbt, name: dbt, cat: data-eng, case: [dbt, DBT], aliases: ["data build tool"]}
+  - {id: flink, name: Apache Flink, cat: data-eng, aliases: [flink]}
+  - {id: beam, name: Apache Beam, cat: data-eng, aliases: ["apache beam", dataflow]}
+  - {id: kinesis, name: Kinesis, cat: data-eng, parent: aws, aliases: ["amazon kinesis", "kinesis data streams"]}
+  - {id: presto, name: Presto/Trino, cat: data-eng, aliases: [presto, trino]}
+  - {id: iceberg, name: Apache Iceberg, cat: data-eng, aliases: ["apache iceberg"], ctx: [Iceberg]}
+  - {id: delta-lake, name: Delta Lake, cat: data-eng}
+  - {id: parquet, name: Parquet, cat: data-eng}
+  - {id: etl, name: ETL/ELT, cat: data-eng, aliases: [etl, elt, "etl/elt", "elt/etl"]}
+  - {id: data-pipelines, name: Data Pipelines, cat: data-eng, aliases: ["data pipeline", "data pipelines"]}
+  - {id: data-warehouse, name: Data Warehousing, cat: data-eng, aliases: ["data warehouse", "data warehouses", "data warehousing"]}
+  - {id: data-lake, name: Data Lakes, cat: data-eng, aliases: ["data lake", "data lakes", lakehouse]}
+  - {id: fivetran, name: Fivetran, cat: data-eng}
+  - {id: streaming, name: Stream Processing, cat: data-eng, aliases: ["stream processing", "real-time streaming", "streaming data", "data streaming"]}
+
+  # ---------------------------------------------------------------- analytics & BI
+  - {id: pandas, name: pandas, cat: analytics, case: [pandas, Pandas]}
+  - {id: numpy, name: NumPy, cat: analytics}
+  - {id: scipy, name: SciPy, cat: analytics}
+  - {id: jupyter, name: Jupyter, cat: analytics, aliases: ["jupyter notebook", "jupyter notebooks"]}
+  - {id: matplotlib, name: Matplotlib, cat: analytics, aliases: [seaborn, plotly]}
+  - {id: tableau, name: Tableau, cat: analytics}
+  - {id: power-bi, name: Power BI, cat: analytics, aliases: [powerbi]}
+  - {id: looker, name: Looker, cat: analytics}
+  - {id: excel, name: Excel, cat: analytics, aliases: ["microsoft excel", "ms excel"], case: [Excel], exclude: ['Excel\s+(at|in)\b']}
+  - {id: statistics, name: Statistics, cat: analytics, aliases: ["statistical analysis", "statistical modeling", "statistical modelling", "statistical methods", "applied statistics", "hypothesis testing", "regression analysis"]}
+  - {id: ab-testing, name: A/B Testing, cat: analytics, aliases: ["a/b testing", "a/b tests", "ab testing", "split testing", "online experimentation", "experimentation platform"]}
+  - {id: causal-inference, name: Causal Inference, cat: analytics, aliases: ["causal inference", "causal analysis", "quasi-experimental", "quasi-experiments", "difference-in-differences", "uplift modeling"]}
+  - {id: doe, name: Design of Experiments, cat: analytics, aliases: ["design of experiments", "DOE methodology", "experimental design"]}
+  - {id: data-visualization, name: Data Visualization, cat: analytics, aliases: ["data visualization", "data visualisation"]}
+  - {id: sas, name: SAS, cat: analytics, case: [SAS]}
+  - {id: spss, name: SPSS, cat: analytics}
+  - {id: stata, name: Stata, cat: analytics}
+  - {id: google-analytics, name: Google Analytics, cat: analytics, aliases: [ga4]}
+
+  # ---------------------------------------------------------------- machine learning
+  - {id: machine-learning, name: Machine Learning, cat: ml, aliases: ["machine-learning"], case: [ML]}
+  - {id: deep-learning, name: Deep Learning, cat: ml, parent: machine-learning, aliases: ["neural networks", "neural network"]}
+  - {id: nlp, name: NLP, cat: ml, parent: machine-learning, aliases: ["natural language processing"]}
+  - {id: computer-vision, name: Computer Vision, cat: ml, parent: machine-learning}
+  - {id: reinforcement-learning, name: Reinforcement Learning, cat: ml, parent: machine-learning, case: [RL]}
+  - {id: recsys, name: Recommender Systems, cat: ml, parent: machine-learning, aliases: ["recommendation systems", "recommendation system", "recommender system", "recommendation engines", "personalization"]}
+  - {id: time-series, name: Time Series Analysis, cat: ml, aliases: ["time series", "time-series", forecasting]}
+  - {id: feature-engineering, name: Feature Engineering, cat: ml, parent: machine-learning}
+  - {id: pytorch, name: PyTorch, cat: ml, aliases: [torch]}
+  - {id: tensorflow, name: TensorFlow, cat: ml}
+  - {id: keras, name: Keras, cat: ml}
+  - {id: jax, name: JAX, cat: ml, case: [JAX, Jax]}
+  - {id: scikit-learn, name: scikit-learn, cat: ml, aliases: [sklearn, "scikit learn", scikit]}
+  - {id: xgboost, name: XGBoost, cat: ml, aliases: [lightgbm, catboost]}
+  - {id: huggingface, name: Hugging Face, cat: ml, aliases: [huggingface, "hugging face transformers"]}
+  - {id: opencv, name: OpenCV, cat: ml, parent: computer-vision}
+  - {id: cuda, name: CUDA, cat: ml}
+  - {id: triton, name: Triton, cat: ml, aliases: ["openai triton", "triton inference server"]}
+  - {id: tensorrt, name: TensorRT, cat: ml}
+  - {id: onnx, name: ONNX, cat: ml}
+  - {id: mlops, name: MLOps, cat: ml, aliases: ["ml ops", "ml infrastructure", "ml platform", "machine learning infrastructure"]}
+  - {id: mlflow, name: MLflow, cat: ml, parent: mlops}
+  - {id: kubeflow, name: Kubeflow, cat: ml, parent: mlops}
+  - {id: sagemaker, name: SageMaker, cat: ml, parent: aws, aliases: ["amazon sagemaker", "aws sagemaker"]}
+  - {id: vertex-ai, name: Vertex AI, cat: ml, parent: gcp}
+  - {id: distributed-training, name: Distributed Training, cat: ml, aliases: ["distributed training", "model parallelism", "data parallelism"]}
+  - {id: model-inference, name: Model Inference & Serving, cat: ml, aliases: ["model serving", "inference optimization", "model inference", "inference serving"]}
+
+  # ---------------------------------------------------------------- generative AI
+  - {id: llm, name: Large Language Models, cat: genai, aliases: [llm, llms, "large language model", "large language models", "foundation models", "foundation model"]}
+  - {id: generative-ai, name: Generative AI, cat: genai, aliases: ["generative ai", genai, "gen ai", "gen-ai"]}
+  - {id: rag, name: RAG, cat: genai, parent: llm, aliases: ["retrieval-augmented generation", "retrieval augmented generation"], case: [RAG]}
+  - {id: prompt-engineering, name: Prompt Engineering, cat: genai, parent: llm, aliases: ["prompt design", prompting]}
+  - {id: fine-tuning, name: Fine-Tuning, cat: genai, parent: llm, aliases: [fine-tuning, "fine tuning", finetuning, lora, peft, sft]}
+  - {id: rlhf, name: RLHF, cat: genai, parent: llm, aliases: ["reinforcement learning from human feedback", dpo]}
+  - {id: vlm, name: Vision-Language Models, cat: genai, parent: llm, case: [VLM, VLMs], aliases: ["vision-language models", "vision-language model", "vision language models", "multimodal llms", "multimodal models"]}
+  - {id: data-annotation, name: Data Annotation, cat: ml, aliases: ["data annotation", "data labeling", "data labelling", "human data", "annotation guidelines"]}
+  - {id: ai-agents, name: AI Agents, cat: genai, parent: llm, aliases: ["ai agents", "ai agent", agentic, "agentic ai", "llm agents", "multi-agent", "agent frameworks"]}
+  - {id: mcp, name: Model Context Protocol, cat: genai, parent: llm, case: [MCP]}
+  - {id: langchain, name: LangChain, cat: genai, parent: llm, aliases: [langgraph]}
+  - {id: llamaindex, name: LlamaIndex, cat: genai, parent: llm, aliases: ["llama index"]}
+  - {id: openai-api, name: OpenAI API, cat: genai, parent: llm, aliases: ["openai api", "openai apis", "gpt-4", gpt4, "chatgpt api"]}
+  - {id: embeddings, name: Embeddings, cat: genai, aliases: [embeddings, "embedding models", "vector embeddings", "semantic search", "vector search"]}
+  - {id: llm-evals, name: LLM Evaluation, cat: genai, parent: llm, aliases: ["llm evaluation", "model evaluation", evals]}
+  - {id: diffusion-models, name: Diffusion Models, cat: genai, aliases: ["diffusion models", "stable diffusion"]}
+  - {id: vllm, name: vLLM, cat: genai, parent: model-inference}
+  - {id: ai-coding-tools, name: AI Coding Tools, cat: genai, aliases: ["claude code", "github copilot", "ai-assisted development", "ai-assisted coding", "ai coding tools", "ai coding assistants", "ai-powered development tools", windsurf], case: [Copilot], ctx: [Cursor, Codex]}
+
+  # ---------------------------------------------------------------- cloud
+  - {id: aws, name: AWS, cat: cloud, aliases: ["amazon web services"]}
+  - {id: gcp, name: Google Cloud, cat: cloud, aliases: [gcp, "google cloud platform"]}
+  - {id: azure, name: Azure, cat: cloud, aliases: ["microsoft azure"], case: [Azure]}
+  - {id: ec2, name: EC2, cat: cloud, parent: aws}
+  - {id: s3, name: S3, cat: cloud, parent: aws, case: [S3], aliases: ["amazon s3", "aws s3"]}
+  - {id: aws-lambda, name: AWS Lambda, cat: cloud, parent: aws, aliases: ["aws lambda", "lambda functions"]}
+  - {id: ecs, name: ECS, cat: cloud, parent: aws, case: [ECS], aliases: [fargate]}
+  - {id: rds, name: RDS, cat: cloud, parent: aws, case: [RDS], aliases: ["amazon rds", aurora]}
+  - {id: cloudformation, name: CloudFormation, cat: cloud, parent: aws, aliases: [cdk, "aws cdk"]}
+  - {id: iam, name: IAM, cat: cloud, case: [IAM], aliases: ["identity and access management"]}
+  - {id: active-directory, name: Active Directory, cat: security, aliases: ["active directory", "azure ad", "entra id"]}
+  - {id: okta, name: Okta, cat: security}
+  - {id: cloud-computing, name: Cloud Computing, cat: cloud, aliases: ["cloud computing", "cloud infrastructure", "cloud platforms", "cloud services", "cloud-native", "cloud native"]}
+  - {id: cloudflare, name: Cloudflare, cat: cloud, case: [Cloudflare]}
+  - {id: vercel, name: Vercel, cat: cloud}
+  - {id: heroku, name: Heroku, cat: cloud}
+
+  # ---------------------------------------------------------------- containers
+  - {id: docker, name: Docker, cat: container, aliases: [containerization, dockerfile]}
+  - {id: kubernetes, name: Kubernetes, cat: container, aliases: [k8s, kubectl]}
+  - {id: eks, name: EKS, cat: container, parent: kubernetes, case: [EKS], aliases: ["amazon eks"]}
+  - {id: gke, name: GKE, cat: container, parent: kubernetes, case: [GKE]}
+  - {id: aks, name: AKS, cat: container, parent: kubernetes, case: [AKS]}
+  - {id: helm, name: Helm, cat: container, case: [Helm]}
+  - {id: openshift, name: OpenShift, cat: container}
+  - {id: istio, name: Istio, cat: container, aliases: ["service mesh", envoy]}
+
+  # ---------------------------------------------------------------- devops
+  - {id: terraform, name: Terraform, cat: devops, aliases: [opentofu]}
+  - {id: pulumi, name: Pulumi, cat: devops}
+  - {id: ansible, name: Ansible, cat: devops}
+  - {id: iac, name: Infrastructure as Code, cat: devops, case: [IaC], aliases: ["infrastructure as code", "infrastructure-as-code"]}
+  - {id: cicd, name: CI/CD, cat: devops, case: [CI], aliases: ["ci/cd", "ci / cd", "ci cd", "continuous integration", "continuous delivery", "continuous deployment", "ci pipelines", "cd pipelines"]}
+  - {id: jenkins, name: Jenkins, cat: devops}
+  - {id: github-actions, name: GitHub Actions, cat: devops}
+  - {id: gitlab-ci, name: GitLab CI, cat: devops, aliases: [gitlab-ci, "gitlab ci/cd"]}
+  - {id: circleci, name: CircleCI, cat: devops}
+  - {id: argocd, name: Argo CD, cat: devops, aliases: [argocd, argo, "argo workflows"]}
+  - {id: git, name: Git, cat: devops, case: [Git, GIT], aliases: ["version control", "source control"]}
+  - {id: github, name: GitHub, cat: devops}
+  - {id: gitlab, name: GitLab, cat: devops}
+  - {id: linux, name: Linux, cat: devops, aliases: [ubuntu, centos, rhel, debian]}
+  - {id: windows, name: Windows, cat: devops, case: [Windows], aliases: ["windows server", "microsoft windows"]}
+  - {id: macos, name: macOS, cat: devops, aliases: [macos, "mac os"]}
+  - {id: nix, name: Nix, cat: devops, case: [Nix, NixOS]}
+  - {id: buildkite, name: Buildkite, cat: devops}
+  - {id: unix, name: Unix, cat: devops}
+  - {id: devops, name: DevOps, cat: devops, aliases: [devsecops]}
+  - {id: sre, name: Site Reliability Engineering, cat: devops, case: [SRE], aliases: ["site reliability engineering", "site reliability", slos, slis, "error budgets", "service level objectives"]}
+  - {id: disaster-recovery, name: Disaster Recovery, cat: devops, aliases: ["disaster recovery", "backup and recovery"]}
+  - {id: bazel, name: Bazel, cat: devops}
+  - {id: gitops, name: GitOps, cat: devops}
+
+  # ---------------------------------------------------------------- observability
+  - {id: prometheus, name: Prometheus, cat: observability, case: [Prometheus]}
+  - {id: grafana, name: Grafana, cat: observability}
+  - {id: datadog, name: Datadog, cat: observability}
+  - {id: splunk, name: Splunk, cat: observability}
+  - {id: elk, name: ELK Stack, cat: observability, aliases: ["elk stack", kibana, logstash]}
+  - {id: opentelemetry, name: OpenTelemetry, cat: observability, aliases: [otel]}
+  - {id: new-relic, name: New Relic, cat: observability}
+  - {id: observability, name: Observability, cat: observability, aliases: ["monitoring and alerting", "logging and monitoring", "distributed tracing"]}
+
+  # ---------------------------------------------------------------- security
+  - {id: cybersecurity, name: Cybersecurity, cat: security, aliases: ["cyber security", "information security", infosec]}
+  - {id: appsec, name: Application Security, cat: security, aliases: [appsec, "application security", "secure coding", "product security"]}
+  - {id: network-security, name: Network Security, cat: security, aliases: [firewalls, ids/ips]}
+  - {id: cloud-security, name: Cloud Security, cat: security}
+  - {id: pentesting, name: Penetration Testing, cat: security, aliases: [pentesting, "pen testing", pentest, "red team", "red teaming", "ethical hacking"]}
+  - {id: threat-modeling, name: Threat Modeling, cat: security, aliases: ["threat modelling", "threat detection", "threat intelligence"]}
+  - {id: incident-response, name: Incident Response, cat: security, aliases: ["incident management", dfir, "digital forensics"]}
+  - {id: vulnerability-management, name: Vulnerability Management, cat: security, aliases: ["vulnerability assessment", "vulnerability scanning"]}
+  - {id: siem, name: SIEM, cat: security}
+  - {id: owasp, name: OWASP, cat: security}
+  - {id: zero-trust, name: Zero Trust, cat: security}
+  - {id: cryptography, name: Cryptography, cat: security, aliases: [encryption, pki, tls, ssl/tls]}
+  - {id: soc2, name: SOC 2, cat: security, aliases: ["soc 2", soc2, "soc ii", iso 27001, "iso/iec 27001", fedramp, hipaa, "pci dss", pci-dss, nist]}
+  - {id: security-certs, name: Security Certifications, cat: security, aliases: [cissp, oscp, "security+", "comptia security+", cism, cisa, ceh, gcih]}
+  - {id: wireshark, name: Wireshark, cat: security}
+  - {id: burp-suite, name: Burp Suite, cat: security}
+
+  # ---------------------------------------------------------------- testing
+  - {id: unit-testing, name: Unit Testing, cat: testing, aliases: ["unit tests", "unit test", "unit testing"]}
+  - {id: integration-testing, name: Integration Testing, cat: testing, aliases: ["integration tests", "end-to-end testing", "e2e testing", "e2e tests"]}
+  - {id: qa, name: Quality Assurance, cat: testing, case: [QA], aliases: ["quality assurance", "software testing", "acceptance testing"]}
+  - {id: root-cause-analysis, name: Root Cause Analysis, cat: practice, case: [RCA, 8D], aliases: ["root cause analysis", "root-cause analysis", "failure analysis", "5 whys", "fishbone"]}
+  - {id: test-automation, name: Test Automation, cat: testing, aliases: ["automated testing", "test automation", "automation testing", "test frameworks"]}
+  - {id: tdd, name: TDD, cat: testing, aliases: ["test-driven development", "test driven development", bdd]}
+  - {id: selenium, name: Selenium, cat: testing}
+  - {id: cypress, name: Cypress, cat: testing, case: [Cypress]}
+  - {id: playwright, name: Playwright, cat: testing}
+  - {id: jest, name: Jest, cat: testing, case: [Jest]}
+  - {id: junit, name: JUnit, cat: testing}
+  - {id: pytest, name: pytest, cat: testing}
+  - {id: postman, name: Postman, cat: testing}
+  - {id: load-testing, name: Performance Testing, cat: testing, aliases: ["load testing", "performance testing", "stress testing", jmeter, k6, locust]}
+
+  # ---------------------------------------------------------------- systems & CS fundamentals
+  - {id: distributed-systems, name: Distributed Systems, cat: systems, aliases: ["distributed system", "distributed computing"]}
+  - {id: system-design, name: System Design, cat: systems, aliases: ["system design", "systems design", "software architecture", "scalable systems"]}
+  - {id: data-structures, name: Data Structures, cat: systems, aliases: ["data structures", "data structure"]}
+  - {id: algorithms, name: Algorithms, cat: systems, aliases: [algorithms, "algorithm design"]}
+  - {id: oop, name: Object-Oriented Programming, cat: systems, aliases: [oop, "object-oriented", "object oriented", ood, "object-oriented design"]}
+  - {id: design-patterns, name: Design Patterns, cat: systems}
+  - {id: concurrency, name: Concurrency, cat: systems, aliases: [multithreading, multi-threading, "multi-threaded", multithreaded, "concurrent programming", "parallel programming", "parallel computing"]}
+  - {id: operating-systems, name: Operating Systems, cat: systems, aliases: ["os internals", "operating system internals", "operating system concepts", "operating systems concepts"],
+     exclude: ['(?i)(ai|health|product|business|company|financial|operating)[-\s]+(powered\s+)?operating systems']}
+  - {id: linux-kernel, name: Linux Kernel, cat: systems, parent: linux, aliases: ["kernel development", "kernel drivers", "device drivers"]}
+  - {id: networking, name: Computer Networking, cat: systems, aliases: ["computer networking", "computer networks", "tcp/ip", "network protocols", "networking protocols", dns, http/2, bgp, udp, "tcp/udp"]}
+  - {id: compilers, name: Compilers, cat: systems, aliases: [compiler, llvm, mlir]}
+  - {id: low-latency, name: Low-Latency Systems, cat: systems, aliases: ["low latency", "low-latency", "high-frequency trading", hft]}
+  - {id: performance, name: Performance Optimization, cat: systems, aliases: ["performance optimization", "performance tuning", profiling]}
+  - {id: virtualization, name: Virtualization, cat: systems, aliases: [hypervisor, hypervisors, kvm, vmware]}
+  - {id: hpc, name: High-Performance Computing, cat: systems, aliases: [hpc, "high performance computing", "high-performance computing", mpi, slurm]}
+  - {id: gpu-programming, name: GPU Programming, cat: systems, aliases: ["gpu programming", "gpu kernels", opencl, rocm]}
+  - {id: databases-internals, name: Database Internals, cat: systems, aliases: ["database internals", "storage engines", "query optimization"]}
+
+  # ---------------------------------------------------------------- hardware & embedded
+  - {id: embedded-systems, name: Embedded Systems, cat: hardware, aliases: ["embedded systems", "embedded software", "embedded c", "embedded linux"]}
+  - {id: firmware, name: Firmware, cat: hardware}
+  - {id: rtos, name: RTOS, cat: hardware, aliases: [freertos, zephyr, "real-time operating systems", "real-time operating system"]}
+  - {id: microcontrollers, name: Microcontrollers, cat: hardware, aliases: [microcontroller, mcu, mcus, stm32, arduino, "raspberry pi"]}
+  - {id: verilog, name: Verilog, cat: hardware}
+  - {id: systemverilog, name: SystemVerilog, cat: hardware, aliases: ["system verilog"]}
+  - {id: vhdl, name: VHDL, cat: hardware}
+  - {id: uvm, name: UVM, cat: hardware}
+  - {id: rtl, name: RTL Design, cat: hardware, case: [RTL], aliases: ["rtl design"]}
+  - {id: fpga, name: FPGA, cat: hardware, aliases: [fpgas, xilinx, vivado]}
+  - {id: asic, name: ASIC, cat: hardware, aliases: [asics, "physical design", "design verification", soc design]}
+  - {id: pcb, name: PCB Design, cat: hardware, aliases: [pcb, pcbs, "pcb design", altium, kicad, "schematic capture"]}
+  - {id: eda, name: EDA Tools, cat: hardware, aliases: [cadence, synopsys, "eda tools"]}
+  - {id: analog-design, name: Analog/Mixed-Signal Design, cat: hardware, aliases: ["analog design", "mixed-signal", "mixed signal", spice, ltspice]}
+  - {id: circuit-simulation, name: Circuit Simulation, cat: hardware, parent: analog-design, aliases: [virtuoso, "cadence virtuoso", spectre, hspice, "circuit simulation"]}
+  - {id: data-converters, name: ADC/DAC Design, cat: hardware, parent: analog-design, aliases: ["analog-to-digital", "digital-to-analog", "data converters", "data converter"], case: [ADC, ADCs, DAC, DACs]}
+  - {id: pll, name: PLL Design, cat: hardware, parent: analog-design, case: [PLL, PLLs], aliases: ["phase-locked loop", "phase-locked loops", "phase locked loop"]}
+  - {id: rf, name: RF Engineering, cat: hardware, aliases: ["rf engineering", "rf design", "radio frequency", antenna], case: [RF]}
+  - {id: power-electronics, name: Power Electronics, cat: hardware}
+  - {id: signal-processing, name: Signal Processing, cat: hardware, aliases: [dsp, "digital signal processing"]}
+  - {id: robotics, name: Robotics, cat: hardware, aliases: [ros, ros2, "robot operating system"]}
+  - {id: control-systems, name: Control Systems, cat: hardware, aliases: ["control system", "control theory", "controls engineering", "feedback control", "motor control", "motion control", simulink]}
+  - {id: computer-architecture, name: Computer Architecture, cat: hardware, aliases: ["computer architecture", "cpu architecture", "gpu architecture"]}
+  - {id: cad, name: CAD, cat: hardware, case: [CAD], exclude: ['\d[\d,.]*\s*[kK]?\s*CAD\b', '\bCAD\s*\$?\s*\d', '\(CAD\)', '\bCAD\s*(per|/)\s*(year|hour|annum)'], aliases: [solidworks, autocad, "fusion 360", catia, "siemens nx", creo]}
+  - {id: plc, name: PLC, cat: hardware, case: [PLC], aliases: [plcs]}
+  - {id: labview, name: LabVIEW, cat: hardware}
+  - {id: autosar, name: AUTOSAR, cat: hardware}
+  - {id: mqtt, name: MQTT, cat: hardware}
+  - {id: scada, name: SCADA, cat: hardware, case: [SCADA], aliases: ["ignition scada"]}
+  - {id: qnx, name: QNX, cat: hardware, aliases: [qnx]}
+  - {id: vxworks, name: VxWorks, cat: hardware}
+  - {id: jtag, name: JTAG, cat: hardware, case: [JTAG], aliases: ["in-circuit debugger", "in-circuit debuggers"]}
+  - {id: lab-equipment, name: Lab Test Equipment, cat: hardware, aliases: [oscilloscope, oscilloscopes, "logic analyzer", "logic analyzers", "spectrum analyzer", "spectrum analyzers"]}
+  - {id: gpu, name: GPUs, cat: hardware, case: [GPU, GPUs], aliases: ["gpu clusters", "gpu infrastructure"]}
+  - {id: iot, name: IoT, cat: hardware, case: [IoT, IOT], aliases: ["internet of things"]}
+  - {id: embedded-protocols, name: Embedded Protocols, cat: hardware, parent: embedded-systems, aliases: [i2c, uart, "can bus", canbus, "spi/i2c", modbus, ethercat], case: [SPI]}
+  - {id: fea, name: Finite Element Analysis, cat: hardware, case: [FEA], aliases: ["finite element analysis", "finite element", ansys, abaqus, nastran, cfd, "computational fluid dynamics"]}
+  - {id: gdt, name: "GD&T", cat: hardware, aliases: ["gd&t", "geometric dimensioning and tolerancing", "tolerance analysis"]}
+  - {id: dfm, name: Design for Manufacturing, cat: hardware, case: [DFM, DFMA], aliases: ["design for manufacturing", "design for manufacturability", "design for assembly"]}
+  - {id: cnc-cam, name: CNC / CAM, cat: hardware, case: [CNC], aliases: ["cnc machining", "cnc programming", mastercam, "g-code"]}
+  - {id: metrology, name: Metrology, cat: hardware, case: [CMM], aliases: [metrology, "gauge r&r", "coordinate measuring machine"]}
+  - {id: apqp, name: APQP / PPAP, cat: hardware, case: [APQP, PPAP], aliases: ["control plans", "control plan", "production part approval process"]}
+  - {id: data-acquisition, name: Data Acquisition, cat: hardware, case: [DAQ], aliases: ["data acquisition"]}
+  - {id: environmental-testing, name: Environmental & EOL Testing, cat: hardware, case: [HALT, HASS], aliases: ["environmental testing", "end-of-line testing", "end of line testing", "thermal cycling", "vibration testing"]}
+  - {id: plm, name: PLM, cat: hardware, case: [PLM], aliases: ["product lifecycle management", teamcenter, windchill]}
+  - {id: hil, name: Hardware-in-the-Loop Testing, cat: hardware, case: [HIL, HITL], aliases: ["hardware-in-the-loop", "hardware in the loop"]}
+  - {id: gnc, name: "Guidance, Navigation & Control", cat: hardware, case: [GNC], aliases: ["guidance, navigation, and control", "guidance navigation and control", "guidance, navigation and control"]}
+  - {id: sensor-fusion, name: Sensor Fusion, cat: hardware, aliases: ["sensor fusion", "state estimation", "kalman filter", "kalman filters", slam]}
+
+  # ---------------------------------------------------------------- practices
+  - {id: agile, name: Agile, cat: practice, case: [Agile], aliases: ["agile methodologies", "agile development", "agile methodology"]}
+  - {id: scrum, name: Scrum, cat: practice}
+  - {id: kanban, name: Kanban, cat: practice}
+  - {id: code-review, name: Code Review, cat: practice, aliases: ["code reviews", "code review"]}
+  - {id: api-design, name: API Design, cat: practice, aliases: ["api design", "api development"]}
+  - {id: open-source, name: Open Source, cat: practice, aliases: ["open-source", "open source"]}
+  - {id: sdlc, name: SDLC, cat: practice, aliases: ["software development life cycle", "software development lifecycle"]}
+  - {id: technical-writing, name: Technical Writing, cat: practice, aliases: ["technical documentation", "technical writing"]}
+
+  # ---------------------------------------------------------------- tools
+  - {id: jira, name: Jira, cat: tool}
+  - {id: confluence, name: Confluence, cat: tool, case: [Confluence]}
+  - {id: figma, name: Figma, cat: tool}
+  - {id: vscode, name: VS Code, cat: tool, aliases: [vscode, "visual studio code"]}
+  - {id: visual-studio, name: Visual Studio, cat: tool}
+
+  # ---------------------------------------------------------------- business software
+  - {id: salesforce, name: Salesforce, cat: business}
+  - {id: sap, name: SAP, cat: business, case: [SAP]}
+  - {id: hubspot, name: HubSpot, cat: business}
+  - {id: zendesk, name: Zendesk, cat: business}
+  - {id: netsuite, name: NetSuite, cat: business}
+  - {id: servicenow, name: ServiceNow, cat: business}
+  - {id: erp, name: ERP Systems, cat: business, case: [ERP], aliases: ["erp systems", "erp system", "enterprise resource planning", oracle fusion, "dynamics 365"]}
+  - {id: crm, name: CRM, cat: business, case: [CRM], aliases: ["crm systems", "customer relationship management"]}
+  - {id: ms-office, name: Microsoft Office, cat: business, aliases: ["microsoft office", "ms office", "microsoft 365", "office 365", powerpoint, "microsoft word", "ms word", outlook]}

@@ -1,0 +1,119 @@
+package com.skillradar.core.trends;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.graphql.test.autoconfigure.GraphQlTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.graphql.execution.ErrorType;
+import org.springframework.graphql.test.tester.GraphQlTester;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import com.skillradar.core.trends.TrendEnums.Cohort;
+import com.skillradar.core.trends.TrendEnums.Family;
+import com.skillradar.core.trends.TrendEnums.Level;
+import com.skillradar.core.trends.TrendModels.SkillRanking;
+import com.skillradar.core.trends.TrendModels.SkillStat;
+
+@GraphQlTest(TrendsGraphQlController.class)
+@Import(AnalyticsErrorResolver.class)
+class TrendsGraphQlControllerTest {
+
+    @Autowired
+    GraphQlTester graphQl;
+
+    @MockitoBean
+    TrendsService trends;
+
+    private static SkillRanking ranking() {
+        return new SkillRanking("2026-11-16", "open", "tech", "all", 100, List.of(
+                new SkillStat("python", "Python", "language", 40, 0.4, 30, 0.7, 0.02),
+                new SkillStat("rust", "Rust", "language", 5, 0.05, 4, 0.6, null)));
+    }
+
+    @Test
+    void topSkillsUsesSchemaDefaults() {
+        given(trends.topSkills(any(), any(), any(), any(), any(), anyInt())).willReturn(ranking());
+
+        graphQl.document("{ topSkills { totalRoles skills { id share requiredShare shareChange } } }")
+                .execute()
+                .path("topSkills.totalRoles").entity(Integer.class).isEqualTo(100)
+                .path("topSkills.skills[0].id").entity(String.class).isEqualTo("python")
+                .path("topSkills.skills[1].shareChange").valueIsNull();
+
+        verify(trends).topSkills(Family.TECH, Level.ALL, Cohort.OPEN, null, null, 50);
+    }
+
+    @Test
+    void topSkillsPassesEnumsAndClampsLimit() {
+        given(trends.topSkills(any(), any(), any(), any(), any(), anyInt())).willReturn(ranking());
+
+        graphQl.document("{ topSkills(family: ML_AI, level: NEW_GRAD, cohort: NEW, limit: 5000) { week } }")
+                .execute()
+                .path("topSkills.week").entity(String.class).isEqualTo("2026-11-16");
+
+        verify(trends).topSkills(Family.ML_AI, Level.NEW_GRAD, Cohort.NEW, null, null, 200);
+    }
+
+    @Test
+    void unknownSkillIsNull() {
+        given(trends.skill(eq("cobol"), any(), any())).willReturn(Optional.empty());
+
+        graphQl.document("{ skill(id: \"cobol\") { week } }")
+                .execute()
+                .path("skill").valueIsNull();
+    }
+
+    @Test
+    void unknownWeekIsNotFoundError() {
+        given(trends.topSkills(any(), any(), any(), eq("2001-01-01"), isNull(), anyInt()))
+                .willThrow(new AnalyticsHttp.NotFound("no data for the week of 2001-01-01"));
+
+        graphQl.document("{ topSkills(week: \"2001-01-01\") { week } }")
+                .execute()
+                .errors()
+                .satisfy(errors -> {
+                    assertThat(errors).hasSize(1);
+                    assertThat(errors.getFirst().getErrorType()).isEqualTo(ErrorType.NOT_FOUND);
+                    assertThat(errors.getFirst().getMessage()).contains("2001-01-01");
+                });
+    }
+
+    @Test
+    void analyticsOutageIsGenericInternalError() {
+        given(trends.meta()).willThrow(new AnalyticsHttp.Unavailable("analytics unreachable", null));
+
+        graphQl.document("{ trendMeta { fullWeeks } }")
+                .execute()
+                .errors()
+                .satisfy(errors -> {
+                    assertThat(errors).hasSize(1);
+                    assertThat(errors.getFirst().getErrorType()).isEqualTo(ErrorType.INTERNAL_ERROR);
+                    assertThat(errors.getFirst().getMessage()).isEqualTo("trend data is temporarily unavailable");
+                });
+    }
+
+    @Test
+    void nonNumericCompanyIdIsNull() {
+        graphQl.document("{ company(id: \"abc\") { name } }")
+                .execute()
+                .path("company").valueIsNull();
+    }
+
+    @Test
+    void blankCompanyQueryReturnsNothing() {
+        graphQl.document("{ companies(query: \"   \") { id } }")
+                .execute()
+                .path("companies").entityList(Object.class).hasSize(0);
+    }
+}

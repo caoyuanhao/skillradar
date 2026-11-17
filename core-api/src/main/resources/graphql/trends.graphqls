@@ -1,0 +1,232 @@
+"""
+Skill-demand trends over tracked job postings (served by the analytics service).
+Shares are fractions of roles: one company + one job title, so a posting
+repeated across locations counts once. Dates are ISO-8601 strings.
+"""
+type Query {
+    "Available weeks, build status and data caveats."
+    trendMeta: TrendMeta!
+
+    "Most-demanded skills in a slice of roles for one week (default: latest)."
+    topSkills(
+        family: Family = TECH
+        level: Level = ALL
+        cohort: Cohort = OPEN
+        week: String
+        category: String
+        limit: Int = 50
+    ): SkillRanking!
+
+    "One skill: weekly series, breakdowns, related skills, hiring companies. Null if unknown."
+    skill(id: ID!, family: Family = TECH, level: Level = ALL): SkillTrend
+
+    "Skills ranked by the slope of their weekly share. Needs 4 full weeks of history."
+    skillGrowth(
+        family: Family = TECH
+        level: Level = ALL
+        weeks: Int = 8
+        minRoles: Int = 30
+        limit: Int = 30
+    ): GrowthResult!
+
+    "Companies with open tech roles whose name contains the query."
+    companies(query: String!, limit: Int = 20): [CompanyHit!]!
+
+    "A company's tech stack. Null if unknown."
+    company(id: ID!): CompanyStack
+}
+
+enum Family {
+    "All technical families together."
+    TECH
+    SOFTWARE
+    ML_AI
+    DATA
+    INFRA_DEVOPS
+    SECURITY
+    QA
+    HARDWARE
+    RESEARCH
+    PRODUCT
+    DESIGN
+    BUSINESS_OPS
+    SALES_MARKETING
+    OTHER
+}
+
+enum Level {
+    ALL
+    INTERN
+    NEW_GRAD
+    MID
+    SENIOR
+    STAFF_PLUS
+    MANAGER
+}
+
+enum Cohort {
+    "Roles open at any time during the week."
+    OPEN
+    "Roles first seen during the week."
+    NEW
+}
+
+type TrendMeta {
+    weeks: [WeekInfo!]!
+    latestWeek: String
+    fullWeeks: Int!
+    growthAvailable: Boolean!
+    lastBuild: BuildInfo
+    notes: [String!]!
+}
+
+type WeekInfo {
+    week: String!
+    openRoles: Int
+    newRoles: Int
+}
+
+type BuildInfo {
+    builtAt: String!
+    taxonomy: String!
+    durationMs: Int!
+}
+
+type SkillRanking {
+    week: String!
+    cohort: String!
+    family: String!
+    level: String!
+    totalRoles: Int!
+    skills: [SkillStat!]!
+}
+
+type SkillStat {
+    id: ID!
+    name: String!
+    category: String!
+    roles: Int!
+    share: Float!
+    companies: Int!
+    "Share of the roles mentioning the skill that require it."
+    requiredShare: Float!
+    "Change in share since the previous week; null if not available."
+    shareChange: Float
+}
+
+type SkillTrend {
+    skill: SkillInfo!
+    week: String!
+    family: String!
+    level: String!
+    series: [SeriesPoint!]!
+    byFamily: [Breakdown!]!
+    byLevel: [Breakdown!]!
+    related: Related!
+    topCompanies: [CompanyShare!]!
+    "Recently published vs. long-open roles; a cross-section, not a trend."
+    postingAge: PostingAge
+}
+
+type SkillInfo {
+    id: ID!
+    name: String!
+    category: String!
+    categoryName: String!
+    parentId: ID
+}
+
+type SeriesPoint {
+    week: String!
+    cohort: String!
+    totalRoles: Int!
+    roles: Int!
+    share: Float!
+}
+
+type Breakdown {
+    key: String!
+    totalRoles: Int!
+    roles: Int!
+    share: Float!
+}
+
+type Related {
+    "Highest lift: skills that appear together far more often than chance."
+    distinctive: [RelatedSkill!]!
+    "Highest P(other | this skill)."
+    mostCommon: [RelatedSkill!]!
+}
+
+type RelatedSkill {
+    id: ID!
+    name: String!
+    category: String!
+    roles: Int!
+    lift: Float!
+    "P(other skill | this skill)."
+    pOther: Float!
+    "P(this skill | other skill)."
+    pBack: Float!
+}
+
+type CompanyShare {
+    id: ID!
+    name: String!
+    roles: Int!
+    share: Float!
+}
+
+type PostingAge {
+    recentSince: String!
+    recentShare: Float!
+    longOpenShare: Float!
+    ratio: Float
+    recentRoles: Int!
+    longOpenRoles: Int!
+}
+
+type GrowthResult {
+    "ok, or insufficient_history while fewer than the needed full weeks exist."
+    status: String!
+    fullWeeks: Int
+    needed: Int
+    weeks: [String!]
+    skills: [GrowthSkill!]!
+}
+
+type GrowthSkill {
+    id: ID!
+    name: String!
+    category: String!
+    "Change in share per week (OLS slope)."
+    slope: Float!
+    r2: Float
+    firstShare: Float!
+    lastShare: Float!
+    lastRoles: Int!
+    weeks: Int!
+}
+
+type CompanyHit {
+    id: ID!
+    name: String!
+    skills: Int!
+    topSkillRoles: Int!
+}
+
+type CompanyStack {
+    week: String!
+    id: ID!
+    name: String!
+    ats: String!
+    skills: [CompanySkill!]!
+}
+
+type CompanySkill {
+    id: ID!
+    name: String!
+    category: String!
+    roles: Int!
+    share: Float!
+}

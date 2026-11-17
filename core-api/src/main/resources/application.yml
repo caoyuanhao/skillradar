@@ -13,6 +13,20 @@ spring:
     redis:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
       port: ${SPRING_DATA_REDIS_PORT:6379}
+      timeout: 500ms
+  cache:
+    type: ${CACHE_TYPE:redis}
+    cache-names: trends
+    redis:
+      time-to-live: 10m
+      key-prefix: "core-api:"
+  graphql:
+    graphiql:
+      enabled: ${GRAPHIQL_ENABLED:true}
+  http:
+    clients:
+      connect-timeout: 2s
+      read-timeout: 10s
 
 server:
   port: ${PORT:8080}
@@ -34,3 +48,5 @@ management:
 
 skillradar:
   version: ${APP_VERSION:dev}
+  analytics:
+    url: ${ANALYTICS_URL:http://localhost:8001}

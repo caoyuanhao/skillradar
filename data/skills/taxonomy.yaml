@@ -180,7 +180,7 @@ skills:
   - {id: dbt, name: dbt, cat: data-eng, case: [dbt, DBT], aliases: ["data build tool"]}
   - {id: flink, name: Apache Flink, cat: data-eng, aliases: [flink]}
   - {id: beam, name: Apache Beam, cat: data-eng, aliases: ["apache beam", dataflow]}
-  - {id: kinesis, name: Kinesis, cat: data-eng, parent: aws}
+  - {id: kinesis, name: Kinesis, cat: data-eng, parent: aws, aliases: ["amazon kinesis", "kinesis data streams"]}
   - {id: presto, name: Presto/Trino, cat: data-eng, aliases: [presto, trino]}
   - {id: iceberg, name: Apache Iceberg, cat: data-eng, aliases: ["apache iceberg"], ctx: [Iceberg]}
   - {id: delta-lake, name: Delta Lake, cat: data-eng}
@@ -202,8 +202,10 @@ skills:
   - {id: power-bi, name: Power BI, cat: analytics, aliases: [powerbi]}
   - {id: looker, name: Looker, cat: analytics}
   - {id: excel, name: Excel, cat: analytics, aliases: ["microsoft excel", "ms excel"], case: [Excel], exclude: ['Excel\s+(at|in)\b']}
-  - {id: statistics, name: Statistics, cat: analytics, aliases: ["statistical analysis", "statistical modeling", "statistical modelling", "statistical methods", "applied statistics"]}
+  - {id: statistics, name: Statistics, cat: analytics, aliases: ["statistical analysis", "statistical modeling", "statistical modelling", "statistical methods", "applied statistics", "hypothesis testing", "regression analysis"]}
   - {id: ab-testing, name: A/B Testing, cat: analytics, aliases: ["a/b testing", "a/b tests", "ab testing", "split testing", "online experimentation", "experimentation platform"]}
+  - {id: causal-inference, name: Causal Inference, cat: analytics, aliases: ["causal inference", "causal analysis", "quasi-experimental", "quasi-experiments", "difference-in-differences", "uplift modeling"]}
+  - {id: doe, name: Design of Experiments, cat: analytics, aliases: ["design of experiments", "DOE methodology", "experimental design"]}
   - {id: data-visualization, name: Data Visualization, cat: analytics, aliases: ["data visualization", "data visualisation"]}
   - {id: sas, name: SAS, cat: analytics, case: [SAS]}
   - {id: spss, name: SPSS, cat: analytics}
@@ -246,6 +248,8 @@ skills:
   - {id: prompt-engineering, name: Prompt Engineering, cat: genai, parent: llm, aliases: ["prompt design", prompting]}
   - {id: fine-tuning, name: Fine-Tuning, cat: genai, parent: llm, aliases: [fine-tuning, "fine tuning", finetuning, lora, peft, sft]}
   - {id: rlhf, name: RLHF, cat: genai, parent: llm, aliases: ["reinforcement learning from human feedback", dpo]}
+  - {id: vlm, name: Vision-Language Models, cat: genai, parent: llm, case: [VLM, VLMs], aliases: ["vision-language models", "vision-language model", "vision language models", "multimodal llms", "multimodal models"]}
+  - {id: data-annotation, name: Data Annotation, cat: ml, aliases: ["data annotation", "data labeling", "data labelling", "human data", "annotation guidelines"]}
   - {id: ai-agents, name: AI Agents, cat: genai, parent: llm, aliases: ["ai agents", "ai agent", agentic, "agentic ai", "llm agents", "multi-agent", "agent frameworks"]}
   - {id: mcp, name: Model Context Protocol, cat: genai, parent: llm, case: [MCP]}
   - {id: langchain, name: LangChain, cat: genai, parent: llm, aliases: [langgraph]}
@@ -307,6 +311,7 @@ skills:
   - {id: unix, name: Unix, cat: devops}
   - {id: devops, name: DevOps, cat: devops, aliases: [devsecops]}
   - {id: sre, name: Site Reliability Engineering, cat: devops, case: [SRE], aliases: ["site reliability engineering", "site reliability", slos, slis, "error budgets", "service level objectives"]}
+  - {id: disaster-recovery, name: Disaster Recovery, cat: devops, aliases: ["disaster recovery", "backup and recovery"]}
   - {id: bazel, name: Bazel, cat: devops}
   - {id: gitops, name: GitOps, cat: devops}
 
@@ -341,7 +346,8 @@ skills:
   # ---------------------------------------------------------------- testing
   - {id: unit-testing, name: Unit Testing, cat: testing, aliases: ["unit tests", "unit test", "unit testing"]}
   - {id: integration-testing, name: Integration Testing, cat: testing, aliases: ["integration tests", "end-to-end testing", "e2e testing", "e2e tests"]}
-  - {id: qa, name: Quality Assurance, cat: testing, case: [QA], aliases: ["quality assurance"]}
+  - {id: qa, name: Quality Assurance, cat: testing, case: [QA], aliases: ["quality assurance", "software testing", "acceptance testing"]}
+  - {id: root-cause-analysis, name: Root Cause Analysis, cat: practice, case: [RCA, 8D], aliases: ["root cause analysis", "root-cause analysis", "failure analysis", "5 whys", "fishbone"]}
   - {id: test-automation, name: Test Automation, cat: testing, aliases: ["automated testing", "test automation", "automation testing", "test frameworks"]}
   - {id: tdd, name: TDD, cat: testing, aliases: ["test-driven development", "test driven development", bdd]}
   - {id: selenium, name: Selenium, cat: testing}
@@ -364,7 +370,7 @@ skills:
   - {id: operating-systems, name: Operating Systems, cat: systems, aliases: ["os internals", "operating system internals", "operating system concepts", "operating systems concepts"],
      exclude: ['(?i)(ai|health|product|business|company|financial|operating)[-\s]+(powered\s+)?operating systems']}
   - {id: linux-kernel, name: Linux Kernel, cat: systems, parent: linux, aliases: ["kernel development", "kernel drivers", "device drivers"]}
-  - {id: networking, name: Computer Networking, cat: systems, aliases: ["computer networking", "computer networks", "tcp/ip", "network protocols", "networking protocols", dns, http/2, bgp]}
+  - {id: networking, name: Computer Networking, cat: systems, aliases: ["computer networking", "computer networks", "tcp/ip", "network protocols", "networking protocols", dns, http/2, bgp, udp, "tcp/udp"]}
   - {id: compilers, name: Compilers, cat: systems, aliases: [compiler, llvm, mlir]}
   - {id: low-latency, name: Low-Latency Systems, cat: systems, aliases: ["low latency", "low-latency", "high-frequency trading", hft]}
   - {id: performance, name: Performance Optimization, cat: systems, aliases: ["performance optimization", "performance tuning", profiling]}
@@ -413,6 +419,11 @@ skills:
   - {id: fea, name: Finite Element Analysis, cat: hardware, case: [FEA], aliases: ["finite element analysis", "finite element", ansys, abaqus, nastran, cfd, "computational fluid dynamics"]}
   - {id: gdt, name: "GD&T", cat: hardware, aliases: ["gd&t", "geometric dimensioning and tolerancing", "tolerance analysis"]}
   - {id: dfm, name: Design for Manufacturing, cat: hardware, case: [DFM, DFMA], aliases: ["design for manufacturing", "design for manufacturability", "design for assembly"]}
+  - {id: cnc-cam, name: CNC / CAM, cat: hardware, case: [CNC], aliases: ["cnc machining", "cnc programming", mastercam, "g-code"]}
+  - {id: metrology, name: Metrology, cat: hardware, case: [CMM], aliases: [metrology, "gauge r&r", "coordinate measuring machine"]}
+  - {id: apqp, name: APQP / PPAP, cat: hardware, case: [APQP, PPAP], aliases: ["control plans", "control plan", "production part approval process"]}
+  - {id: data-acquisition, name: Data Acquisition, cat: hardware, case: [DAQ], aliases: ["data acquisition"]}
+  - {id: environmental-testing, name: Environmental & EOL Testing, cat: hardware, case: [HALT, HASS], aliases: ["environmental testing", "end-of-line testing", "end of line testing", "thermal cycling", "vibration testing"]}
   - {id: plm, name: PLM, cat: hardware, case: [PLM], aliases: ["product lifecycle management", teamcenter, windchill]}
   - {id: hil, name: Hardware-in-the-Loop Testing, cat: hardware, case: [HIL, HITL], aliases: ["hardware-in-the-loop", "hardware in the loop"]}
   - {id: gnc, name: "Guidance, Navigation & Control", cat: hardware, case: [GNC], aliases: ["guidance, navigation, and control", "guidance navigation and control", "guidance, navigation and control"]}

@@ -443,6 +443,10 @@ func snippet(text string, s *skills.Skill) string {
 			return strings.ReplaceAll(text[lo:hi], "\n", " ")
 		}
 	}
+	if loc := s.FindPattern(text); loc != nil {
+		lo, hi := max(0, loc[0]-50), min(len(text), loc[1]+50)
+		return strings.ReplaceAll(text[lo:hi], "\n", " ")
+	}
 	return ""
 }
 

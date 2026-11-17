@@ -27,14 +27,19 @@ type Skill struct {
 	Case     []string `yaml:"case"`    // case-sensitive
 	Ctx      []string `yaml:"ctx"`     // case-sensitive + needs a nearby skill
 	Exclude  []string `yaml:"exclude"` // regexes that cancel overlapping matches
+	// Patterns are case-insensitive regexes for paraphrases a fixed term
+	// cannot cover ("design scalable distributed systems" -> system design).
+	// They match within one line and never displace dictionary matches.
+	Patterns []string `yaml:"patterns"`
 
-	exclude []*regexp.Regexp
+	exclude  []*regexp.Regexp
+	patterns []*regexp.Regexp
 }
 
 // EngineRevision changes whenever matching or section detection changes in a
 // way that alters results, so stored extractions are recomputed. Bump it
 // together with such changes.
-const EngineRevision = "sections-3"
+const EngineRevision = "patterns-1"
 
 type Taxonomy struct {
 	Categories map[string]string `yaml:"categories"`
@@ -101,6 +106,14 @@ func (t *Taxonomy) validate() error {
 			}
 			s.exclude = append(s.exclude, re)
 		}
+		for _, p := range s.Patterns {
+			re, err := regexp.Compile(`(?i)` + p)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("skill %q: bad pattern %q: %v", s.ID, p, err))
+				continue
+			}
+			s.patterns = append(s.patterns, re)
+		}
 		t.byID[s.ID] = s
 	}
 
@@ -157,6 +170,17 @@ func (t *Taxonomy) validate() error {
 	if len(errs) > 0 {
 		sort.Strings(errs)
 		return errors.New("taxonomy invalid:\n  " + strings.Join(errs, "\n  "))
+	}
+	return nil
+}
+
+// FindPattern returns the location of the first paraphrase-pattern match in
+// text, or nil.
+func (s *Skill) FindPattern(text string) []int {
+	for _, re := range s.patterns {
+		if loc := re.FindStringIndex(text); loc != nil {
+			return loc
+		}
 	}
 	return nil
 }

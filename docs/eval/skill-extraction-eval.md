@@ -197,3 +197,18 @@ Fixes for the level errors the held-out set exposed. Each pattern was checked ag
 | Held-out set (27 postings) | 70.8% | 87.8% |
 
 Skill precision and recall are unchanged on both sets. The held-out set is no longer unseen for requirement levels: the 87.8% is a tuned number, and the 70.8% in the section above stays the unbiased figure until a third set is labeled.
+
+## Round 4: paraphrase patterns for broad concepts
+
+Taxonomy skills can now carry `patterns`: case-insensitive, single-line regexes for paraphrases a fixed alias cannot cover ("designing scalable distributed systems" → System Design, "review pull requests" → Code Review). Pattern matches never displace dictionary matches. Each candidate was run with `cmd/probe` on 20,000 random postings: hits, new hits (postings where the dictionary had not found the skill), and random contexts read by hand. Rejected after probing: "design reviews" (mostly hardware milestone reviews), "solution/technical architecture" (sales and HR usage), "peer review" (governance and hardware), "parallelism" (hardware and CI), "ML pipelines", bare HTTP/TCP. "Systems architecture" and a comma-tolerant API pattern were dropped after they produced false positives on the tuning set.
+
+Patterns were added for 8 skills: System Design, API Design, Code Review, Distributed Systems, Data Pipelines, Concurrency, Computer Networking, Database Internals.
+
+| Extractor | Precision | Recall | F1 |
+|---|---|---|---|
+| Tuning set, before → after | 99.8% → 99.5% | 94.0% → 94.5% | 96.8% → 96.9% |
+| Held-out set, before → after | 95.7% → 95.7% | 77.6% → 78.7% | 85.7% → 86.4% |
+
+Corpus-wide (postings with the skill, before → after): API Design 1,092 → 2,019, Computer Networking 2,699 → 4,034, Code Review 4,550 → 5,522, System Design 5,419 → 6,292, Distributed Systems 5,798 → 6,666, Data Pipelines 4,149 → 4,737, Database Internals 503 → 802, Concurrency 2,307 → 2,438. Full re-extraction time rose from 1m36s to 3m59s.
+
+The held-out gain is small: most remaining broad-concept misses are phrased too freely for a regex. Patterns were designed from the corpus, not from held-out contexts, so the held-out recall is still an unbiased figure.

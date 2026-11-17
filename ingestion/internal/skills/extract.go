@@ -62,6 +62,7 @@ const (
 	kindInsensitive termKind = iota
 	kindCase
 	kindCtx
+	kindPattern
 )
 
 type term struct {
@@ -77,6 +78,7 @@ type Extractor struct {
 	lowerTerm []term
 	caseAC    *ahocorasick.Matcher // over original text
 	caseTerm  []term
+	patterned []*Skill // skills with paraphrase patterns
 	// ContextWindow: an ambiguous (ctx) term counts only if another accepted
 	// mention starts or ends within this many bytes.
 	ContextWindow int
@@ -94,6 +96,9 @@ func NewExtractor(t *Taxonomy) *Extractor {
 		for _, tm := range s.Case {
 			casePats = append(casePats, tm)
 			e.caseTerm = append(e.caseTerm, term{skill: s, kind: kindCase, text: tm})
+		}
+		if len(s.patterns) > 0 {
+			e.patterned = append(e.patterned, s)
 		}
 		for _, tm := range s.Ctx {
 			casePats = append(casePats, tm)
@@ -204,8 +209,11 @@ func (e *Extractor) ExtractWith(text string, bp Boilerplate) Result {
 		return i < len(anchors) && anchors[i] <= pos+e.ContextWindow
 	}
 
-	sections := LineSections(text)
 	lineStarts := lineOffsets(text)
+	picked = append(picked, e.patternMatches(text, lineStarts, picked)...)
+	sort.SliceStable(picked, func(i, j int) bool { return picked[i].Start < picked[j].Start })
+
+	sections := LineSections(text)
 	lineOf := func(off int) int { return sort.SearchInts(lineStarts, off+1) - 1 }
 	bpLine := map[int]bool{}
 	isBoilerplate := func(li int) bool {
@@ -254,6 +262,40 @@ func (e *Extractor) ExtractWith(text string, bp Boilerplate) Result {
 	sort.Slice(res.Hits, func(i, j int) bool { return res.Hits[i].FirstOffset < res.Hits[j].FirstOffset })
 	res.MinYears = minYears(text, sections)
 	return res
+}
+
+// patternMatches runs the paraphrase patterns line by line. A match is
+// dropped when a dictionary term of the same skill already overlaps it.
+func (e *Extractor) patternMatches(text string, lineStarts []int, picked []candidate) []candidate {
+	if len(e.patterned) == 0 {
+		return nil
+	}
+	var out []candidate
+	for li, start := range lineStarts {
+		end := len(text)
+		if li+1 < len(lineStarts) {
+			end = lineStarts[li+1] - 1
+		}
+		line := text[start:end]
+		for _, s := range e.patterned {
+			for _, re := range s.patterns {
+				for _, loc := range re.FindAllStringIndex(line, -1) {
+					a, b := start+loc[0], start+loc[1]
+					dup := false
+					for _, c := range picked {
+						if c.t.skill == s && c.Start < b && c.End > a {
+							dup = true
+							break
+						}
+					}
+					if !dup && !excluded(s, text, a, b) {
+						out = append(out, candidate{Match: ahocorasick.Match{Start: a, End: b}, t: term{skill: s, kind: kindPattern}})
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 func requirementFor(s Section) Requirement {

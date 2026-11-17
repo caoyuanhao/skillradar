@@ -337,3 +337,42 @@ func TestBoilerplate(t *testing.T) {
 		t.Fatal("too few postings should yield no boilerplate")
 	}
 }
+
+func TestPatterns(t *testing.T) {
+	tax, err := ParseTaxonomy([]byte(`
+categories: {systems: Systems, practice: Practice, language: Languages}
+skills:
+  - {id: python, name: Python, cat: language}
+  - {id: system-design, name: System Design, cat: systems, aliases: ["system design"], patterns: ['design(ing)? scalable [a-z ]{0,20}systems']}
+  - {id: code-review, name: Code Review, cat: practice, patterns: ['review(ing)? (code|pull requests)']}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := NewExtractor(tax)
+	cases := []struct {
+		text string
+		want map[string]Requirement
+	}{
+		{"Requirements\n- Experience designing scalable distributed systems in Python",
+			map[string]Requirement{"system-design": Required, "python": Required}},
+		{"What you'll do\n- Review pull requests\nRequirements\n- System design interviews",
+			map[string]Requirement{"code-review": Mentioned, "system-design": Required}},
+		{"Requirements\n- Design scalable\nsystems", map[string]Requirement{}}, // one line only
+	}
+	for _, c := range cases {
+		got := map[string]Requirement{}
+		for _, h := range ex.Extract(c.text).Hits {
+			got[h.SkillID] = h.Requirement
+		}
+		if len(got) != len(c.want) {
+			t.Errorf("%q: got %v, want %v", c.text, got, c.want)
+			continue
+		}
+		for id, r := range c.want {
+			if got[id] != r {
+				t.Errorf("%q: %s got %v, want %v", c.text, id, got[id], r)
+			}
+		}
+	}
+}

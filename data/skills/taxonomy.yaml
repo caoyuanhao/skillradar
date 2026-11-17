@@ -12,6 +12,9 @@
 #            skill is mentioned nearby (e.g. "Go", "R", "C", "Swift")
 #   exclude  regexes; a match overlapping one of them is dropped
 #            (e.g. "Spring 2027", "R&D", "Series C")
+#   patterns case-insensitive regexes (one line) for paraphrases of broad
+#            concepts ("design scalable distributed systems" -> System
+#            Design); checked on a corpus sample with cmd/probe before adding
 #
 # Matching is leftmost-longest: "React Native" wins over "React", "C++" over "C".
 
@@ -186,7 +189,7 @@ skills:
   - {id: delta-lake, name: Delta Lake, cat: data-eng}
   - {id: parquet, name: Parquet, cat: data-eng}
   - {id: etl, name: ETL/ELT, cat: data-eng, aliases: [etl, elt, "etl/elt", "elt/etl"]}
-  - {id: data-pipelines, name: Data Pipelines, cat: data-eng, aliases: ["data pipeline", "data pipelines"]}
+  - {id: data-pipelines, name: Data Pipelines, cat: data-eng, aliases: ["data pipeline", "data pipelines"], patterns: ['\b(etl|elt|ingestion|streaming|batch|real[- ]time|analytics|data processing) pipelines?\b', '\bpipelines? (to|that) (ingest|process|transform|move)\b']}
   - {id: data-warehouse, name: Data Warehousing, cat: data-eng, aliases: ["data warehouse", "data warehouses", "data warehousing"]}
   - {id: data-lake, name: Data Lakes, cat: data-eng, aliases: ["data lake", "data lakes", lakehouse]}
   - {id: fivetran, name: Fivetran, cat: data-eng}
@@ -360,24 +363,24 @@ skills:
   - {id: load-testing, name: Performance Testing, cat: testing, aliases: ["load testing", "performance testing", "stress testing", jmeter, k6, locust]}
 
   # ---------------------------------------------------------------- systems & CS fundamentals
-  - {id: distributed-systems, name: Distributed Systems, cat: systems, aliases: ["distributed system", "distributed computing"]}
-  - {id: system-design, name: System Design, cat: systems, aliases: ["system design", "systems design", "software architecture", "scalable systems"]}
+  - {id: distributed-systems, name: Distributed Systems, cat: systems, aliases: ["distributed system", "distributed computing"], patterns: ['\bdistributed (architectures?|services|databases?|storage|infrastructure|environments?|applications?|data processing|backends?)\b', '\blarge[- ]scale,? distributed\b']}
+  - {id: system-design, name: System Design, cat: systems, aliases: ["system design", "systems design", "software architecture", "scalable systems"], patterns: ['\bdesign(ing|ed)?,? (and |build(ing)?,? |develop(ing)?,? |implement(ing)?,? )*(highly )?(scalable|distributed|large[- ]scale|fault[- ]tolerant|resilient|high[- ]performance|highly available)\b[^.;]{0,30}\b(systems|services|architectures?|platforms|infrastructure)\b', '\barchitect(ing|ed)? (and build(ing)? )?(scalable|distributed|large[- ]scale|complex|robust|resilient)\b[^.;]{0,30}\b(systems|services|platforms|solutions|architectures?)\b', '\bscalable (architectures?|system design)\b']}
   - {id: data-structures, name: Data Structures, cat: systems, aliases: ["data structures", "data structure"]}
   - {id: algorithms, name: Algorithms, cat: systems, aliases: [algorithms, "algorithm design"]}
   - {id: oop, name: Object-Oriented Programming, cat: systems, aliases: [oop, "object-oriented", "object oriented", ood, "object-oriented design"]}
   - {id: design-patterns, name: Design Patterns, cat: systems}
-  - {id: concurrency, name: Concurrency, cat: systems, aliases: [multithreading, multi-threading, "multi-threaded", multithreaded, "concurrent programming", "parallel programming", "parallel computing"]}
+  - {id: concurrency, name: Concurrency, cat: systems, aliases: [multithreading, multi-threading, "multi-threaded", multithreaded, "concurrent programming", "parallel programming", "parallel computing"], patterns: ['\b(asynchronous|async) programming\b', '\block[- ]free\b']}
   - {id: operating-systems, name: Operating Systems, cat: systems, aliases: ["os internals", "operating system internals", "operating system concepts", "operating systems concepts"],
      exclude: ['(?i)(ai|health|product|business|company|financial|operating)[-\s]+(powered\s+)?operating systems']}
   - {id: linux-kernel, name: Linux Kernel, cat: systems, parent: linux, aliases: ["kernel development", "kernel drivers", "device drivers"]}
-  - {id: networking, name: Computer Networking, cat: systems, aliases: ["computer networking", "computer networks", "tcp/ip", "network protocols", "networking protocols", dns, http/2, bgp, udp, "tcp/udp"]}
+  - {id: networking, name: Computer Networking, cat: systems, aliases: ["computer networking", "computer networks", "tcp/ip", "network protocols", "networking protocols", dns, http/2, bgp, udp, "tcp/udp"], patterns: ['\bnetworking (fundamentals|concepts|principles|technologies|stack)\b', '\bnetwork(ing)? (architecture|engineering|infrastructure|design)\b', '\brouting (and|&) switching\b', '\blan/wan\b']}
   - {id: compilers, name: Compilers, cat: systems, aliases: [compiler, llvm, mlir]}
   - {id: low-latency, name: Low-Latency Systems, cat: systems, aliases: ["low latency", "low-latency", "high-frequency trading", hft]}
   - {id: performance, name: Performance Optimization, cat: systems, aliases: ["performance optimization", "performance tuning", profiling]}
   - {id: virtualization, name: Virtualization, cat: systems, aliases: [hypervisor, hypervisors, kvm, vmware]}
   - {id: hpc, name: High-Performance Computing, cat: systems, aliases: [hpc, "high performance computing", "high-performance computing", mpi, slurm]}
   - {id: gpu-programming, name: GPU Programming, cat: systems, aliases: ["gpu programming", "gpu kernels", opencl, rocm]}
-  - {id: databases-internals, name: Database Internals, cat: systems, aliases: ["database internals", "storage engines", "query optimization"]}
+  - {id: databases-internals, name: Database Internals, cat: systems, aliases: ["database internals", "storage engines", "query optimization"], patterns: ['\b(database|db|query) (performance tuning|tuning|internals|engines?)\b', '\bindexing strategies\b', '\bquery (planning|planner|plans|execution)\b']}
 
   # ---------------------------------------------------------------- hardware & embedded
   - {id: embedded-systems, name: Embedded Systems, cat: hardware, aliases: ["embedded systems", "embedded software", "embedded c", "embedded linux"]}
@@ -433,8 +436,8 @@ skills:
   - {id: agile, name: Agile, cat: practice, case: [Agile], aliases: ["agile methodologies", "agile development", "agile methodology"]}
   - {id: scrum, name: Scrum, cat: practice}
   - {id: kanban, name: Kanban, cat: practice}
-  - {id: code-review, name: Code Review, cat: practice, aliases: ["code reviews", "code review"]}
-  - {id: api-design, name: API Design, cat: practice, aliases: ["api design", "api development"]}
+  - {id: code-review, name: Code Review, cat: practice, aliases: ["code reviews", "code review"], patterns: ['\breview(ing)? (code|pull requests|prs)\b', '\bcode and design reviews?\b', '\bpeer code reviews?\b']}
+  - {id: api-design, name: API Design, cat: practice, aliases: ["api design", "api development"], patterns: ['\b(design(ing)?|build(ing)?|develop(ing)?|implement(ing)?)( and (design|build|maintain|implement|develop|scale)(ing)?)? (robust |scalable |well[- ]designed |clean |secure |high[- ]performance |internal |external |public |backend |customer[- ]facing )*(rest(ful)? |graphql |grpc |web )?apis\b', '\bapi (architecture|contracts?|specifications?)\b']}
   - {id: open-source, name: Open Source, cat: practice, aliases: ["open-source", "open source"]}
   - {id: sdlc, name: SDLC, cat: practice, aliases: ["software development life cycle", "software development lifecycle"]}
   - {id: technical-writing, name: Technical Writing, cat: practice, aliases: ["technical documentation", "technical writing"]}

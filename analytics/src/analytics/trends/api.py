@@ -1,0 +1,226 @@
+"""HTTP API over the trend tables: /v1/trends/*.
+
+Shares are fractions of roles (company + normalized title) in the slice.
+Week-over-week growth needs history: until MIN_GROWTH_WEEKS full weeks have
+been tracked, /growth says so instead of ranking noise.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from .repo import TrendRepo
+
+MIN_GROWTH_WEEKS = 4
+RECENT_MONTHS = 2  # "recently published" = this month and the previous one
+
+FAMILIES = (
+    "tech", "software", "ml_ai", "data", "infra_devops", "security", "qa", "hardware",
+    "research", "product", "design", "business_ops", "sales_marketing", "other",
+)  # fmt: skip
+LEVELS = ("all", "intern", "new_grad", "mid", "senior", "staff_plus", "manager")
+
+Family = Annotated[Literal[FAMILIES], Query()]  # type: ignore[valid-type]
+Level = Annotated[Literal[LEVELS], Query()]  # type: ignore[valid-type]
+
+NOTES = [
+    "Counts are roles: one company + one job title. A posting repeated across locations "
+    "counts once.",
+    "Coverage: public Greenhouse, Lever and Ashby boards of the tracked companies, mostly "
+    "tech companies that hire interns and new grads. Large employers on other ATSs are "
+    "not included.",
+    "Weekly snapshots start with the week tracking began; growth needs "
+    f"{MIN_GROWTH_WEEKS} full weeks.",
+    "The posting-age profile compares recently published roles with long-open ones. "
+    "Roles that closed before tracking began are missing, so it is not a trend over time.",
+]
+
+router = APIRouter(prefix="/v1/trends", tags=["trends"])
+
+
+def get_repo(request: Request) -> TrendRepo:
+    repo = getattr(request.app.state, "trend_repo", None)
+    if repo is None:
+        raise HTTPException(503, "trend data is not configured (DATABASE_URL)")
+    return repo
+
+
+Repo = Annotated[TrendRepo, Depends(get_repo)]
+
+
+def week_start(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def full_weeks(weeks: list[date], today: date) -> list[date]:
+    """Weeks that have ended (the current week is still in progress)."""
+    return [w for w in weeks if w + timedelta(days=7) <= today]
+
+
+async def resolve_week(repo: TrendRepo, week: date | None) -> date:
+    known = [w["week"] for w in await repo.weeks()]
+    if not known:
+        raise HTTPException(404, "no trend data yet: run analytics.trends.build")
+    if week is None:
+        return known[-1]
+    w = week_start(week)
+    if w not in known:
+        raise HTTPException(404, f"no data for the week of {w}")
+    return w
+
+
+def _round(rows: list[dict[str, Any]], *keys: str) -> list[dict[str, Any]]:
+    for r in rows:
+        for k in keys:
+            if r.get(k) is not None:
+                r[k] = round(float(r[k]), 4)
+    return rows
+
+
+@router.get("/meta")
+async def meta(repo: Repo) -> dict[str, Any]:
+    weeks = await repo.weeks()
+    today = datetime.now(UTC).date()
+    full = full_weeks([w["week"] for w in weeks], today)
+    return {
+        "weeks": weeks,
+        "latest_week": weeks[-1]["week"] if weeks else None,
+        "full_weeks": len(full),
+        "growth_available": len(full) >= MIN_GROWTH_WEEKS,
+        "last_build": await repo.last_run(),
+        "families": FAMILIES,
+        "levels": LEVELS,
+        "notes": NOTES,
+    }
+
+
+@router.get("/skills")
+async def top_skills(
+    repo: Repo,
+    family: Family = "tech",
+    level: Level = "all",
+    cohort: Literal["open", "new"] = "open",
+    week: date | None = None,
+    category: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=400)] = 50,
+) -> dict[str, Any]:
+    w = await resolve_week(repo, week)
+    total, rows = await repo.top_skills(w, cohort, family, level, category, limit)
+    for r in rows:
+        prev = r.pop("prev_share")
+        r["share_change"] = None if prev is None else float(r["share"]) - float(prev)
+    return {
+        "week": w,
+        "cohort": cohort,
+        "family": family,
+        "level": level,
+        "total_roles": total,
+        "skills": _round(rows, "share", "required_share", "share_change"),
+    }
+
+
+@router.get("/skills/{skill_id}")
+async def skill_detail(
+    skill_id: str, repo: Repo, family: Family = "tech", level: Level = "all"
+) -> dict[str, Any]:
+    skill = await repo.skill(skill_id)
+    if skill is None:
+        raise HTTPException(404, f"unknown skill {skill_id!r}")
+    w = await resolve_week(repo, None)
+    series = _round(await repo.skill_series(skill_id, family, level), "share")
+    by_family = _round(await repo.skill_breakdown(skill_id, w, "family"), "share")
+    by_level = _round(await repo.skill_breakdown(skill_id, w, "level"), "share")
+    distinctive = _round(
+        await repo.related(skill_id, w, "lift", min_roles=20, limit=12), "lift", "p_other", "p_back"
+    )
+    together = _round(
+        await repo.related(skill_id, w, "conditional", min_roles=20, limit=12),
+        "lift",
+        "p_other",
+        "p_back",
+    )
+    companies = _round(await repo.top_companies(skill_id, w, limit=15), "share")
+
+    today = datetime.now(UTC).date()
+    m = date(today.year, today.month, 1)
+    for _ in range(RECENT_MONTHS - 1):
+        m = (m - timedelta(days=1)).replace(day=1)
+    age = await repo.posting_age(skill_id, "tech" if family == "tech" else family, m)
+    posting_age = None
+    if age and age["recent_total"] and age["older_total"]:
+        recent = age["recent_roles"] / age["recent_total"]
+        older = age["older_roles"] / age["older_total"]
+        posting_age = {
+            "recent_since": m,
+            "recent_share": round(recent, 4),
+            "long_open_share": round(older, 4),
+            "ratio": round(recent / older, 3) if older else None,
+            "recent_roles": age["recent_roles"],
+            "long_open_roles": age["older_roles"],
+        }
+    return {
+        "skill": skill,
+        "week": w,
+        "family": family,
+        "level": level,
+        "series": series,
+        "by_family": by_family,
+        "by_level": by_level,
+        "related": {"distinctive": distinctive, "most_common": together},
+        "top_companies": companies,
+        "posting_age": posting_age,
+    }
+
+
+@router.get("/growth")
+async def growth(
+    repo: Repo,
+    family: Family = "tech",
+    level: Level = "all",
+    weeks: Annotated[int, Query(ge=MIN_GROWTH_WEEKS, le=26)] = 8,
+    min_roles: Annotated[int, Query(ge=1)] = 30,
+    limit: Annotated[int, Query(ge=1, le=200)] = 30,
+) -> dict[str, Any]:
+    known = [w["week"] for w in await repo.weeks()]
+    full = full_weeks(known, datetime.now(UTC).date())
+    window = full[-weeks:]
+    if len(window) < MIN_GROWTH_WEEKS:
+        return {
+            "status": "insufficient_history",
+            "full_weeks": len(full),
+            "needed": MIN_GROWTH_WEEKS,
+            "skills": [],
+        }
+    rows = await repo.growth(window, family, level, min_roles, limit)
+    return {
+        "status": "ok",
+        "weeks": window,
+        "family": family,
+        "level": level,
+        "skills": _round(rows, "slope", "r2", "first_share", "last_share"),
+    }
+
+
+@router.get("/companies")
+async def companies(
+    repo: Repo,
+    q: Annotated[str, Query(min_length=1, max_length=80)],
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> dict[str, Any]:
+    w = await resolve_week(repo, None)
+    return {"week": w, "companies": await repo.companies(q, w, limit)}
+
+
+@router.get("/companies/{company_id}")
+async def company_stack(
+    company_id: int, repo: Repo, limit: Annotated[int, Query(ge=1, le=200)] = 40
+) -> dict[str, Any]:
+    w = await resolve_week(repo, None)
+    stack = await repo.company_stack(company_id, w, limit)
+    if stack is None:
+        raise HTTPException(404, f"unknown company {company_id}")
+    _round(stack["skills"], "share")
+    return {"week": w, **stack}

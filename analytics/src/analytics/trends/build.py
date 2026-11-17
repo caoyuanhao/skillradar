@@ -2,10 +2,11 @@
 
     uv run python -m analytics.trends.build            # every week since tracking began
     uv run python -m analytics.trends.build --weeks 1  # only the current week
+    uv run python -m analytics.trends.build --weeks 2 --every-hours 6   # service mode
 
-Idempotent: each week is deleted and rebuilt in one transaction, so a daily
-run keeps the current week fresh and earlier weeks reflect the latest
-extraction (taxonomy changes re-extract the corpus).
+Idempotent: each week is deleted and rebuilt in one transaction. A periodic
+run keeps recent weeks fresh; when the taxonomy changed since the last run
+(the corpus was re-extracted), every week is rebuilt.
 
 Counting unit is a role (company + normalized title); see the migration.
 """
@@ -225,26 +226,18 @@ def build_cohorts(conn: psycopg.Connection) -> None:
         run(conn, COHORT_SQL)
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    ap.add_argument("--weeks", type=int, default=0, help="rebuild only the last N weeks (0 = all)")
-    ap.add_argument("--no-cohorts", action="store_true", help="skip the published-month cohorts")
-    args = ap.parse_args(argv)
-
-    load_dotenv(REPO / ".env")
-    db = os.environ.get(
-        "DATABASE_URL", "postgresql://skillradar:skillradar@localhost:5432/skillradar"
-    )
-    db = db.replace("postgres://", "postgresql://", 1)
-
+def build_all(db: str, last_weeks: int, cohorts: bool) -> None:
+    """One build. Rebuilds every week when the taxonomy changed since the
+    last run (the corpus was re-extracted), otherwise the last N weeks."""
     t0 = time.monotonic()
     with psycopg.connect(db, autocommit=True) as conn:
         (tracking_start,) = conn.execute("SELECT min(first_seen_at) FROM ingestion.jobs").fetchone()
         (taxonomy,) = conn.execute(
             "SELECT taxonomy_version FROM skills.job_profiles"
             " GROUP BY 1 ORDER BY count(*) DESC LIMIT 1"
+        ).fetchone()
+        prev = conn.execute(
+            "SELECT taxonomy FROM skills.trend_runs ORDER BY id DESC LIMIT 1"
         ).fetchone()
         first = monday(tracking_start.astimezone(UTC).date())
         current = monday(datetime.now(UTC).date())
@@ -253,15 +246,14 @@ def main(argv: list[str] | None = None) -> int:
         while w <= current:
             weeks.append(w)
             w += timedelta(days=7)
-        if args.weeks:
-            weeks = weeks[-args.weeks :]
+        if last_weeks and prev is not None and prev[0] == taxonomy:
+            weeks = weeks[-last_weeks:]
         total = 0
         for w in weeks:
             ts = time.monotonic()
-            roles = build_week(conn, w, tracking_start)
-            total = roles
-            print(f"week {w}: {roles:,} roles ({time.monotonic() - ts:.1f}s)", flush=True)
-        if not args.no_cohorts:
+            total = build_week(conn, w, tracking_start)
+            print(f"week {w}: {total:,} roles ({time.monotonic() - ts:.1f}s)", flush=True)
+        if cohorts:
             ts = time.monotonic()
             build_cohorts(conn)
             print(f"published-month cohorts ({time.monotonic() - ts:.1f}s)", flush=True)
@@ -271,8 +263,38 @@ def main(argv: list[str] | None = None) -> int:
             " VALUES (%s, %s, %s, %s)",
             (weeks, taxonomy, total, ms),
         )
-    print(f"done in {ms / 1000:.1f}s")
-    return 0
+    print(f"done in {ms / 1000:.1f}s", flush=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument("--weeks", type=int, default=0, help="rebuild only the last N weeks (0 = all)")
+    ap.add_argument("--no-cohorts", action="store_true", help="skip the published-month cohorts")
+    ap.add_argument(
+        "--every-hours",
+        type=float,
+        default=0,
+        help="keep running and rebuild at this interval (service mode)",
+    )
+    args = ap.parse_args(argv)
+
+    load_dotenv(REPO / ".env")
+    db = os.environ.get(
+        "DATABASE_URL", "postgresql://skillradar:skillradar@localhost:5432/skillradar"
+    )
+    db = db.replace("postgres://", "postgresql://", 1)
+
+    if not args.every_hours:
+        build_all(db, args.weeks, not args.no_cohorts)
+        return 0
+    while True:
+        try:
+            build_all(db, args.weeks, not args.no_cohorts)
+        except psycopg.Error as e:  # keep the service alive; the next run retries
+            print(f"build failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        time.sleep(args.every_hours * 3600)
 
 
 if __name__ == "__main__":

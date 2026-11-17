@@ -177,6 +177,16 @@ services:
       postgres: { condition: service_healthy }
     mem_limit: 256m
 
+  # Rebuilds the trend tables every 6 hours (last 2 weeks + cohorts; every
+  # week after a taxonomy change). Same image as analytics.
+  trends-builder:
+    <<: *app-defaults
+    build: ../../analytics
+    command: ["python", "-m", "analytics.trends.build", "--weeks", "2", "--every-hours", "6"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    mem_limit: 128m
+
   interview:
     <<: *app-defaults
     build: ../../interview

@@ -1,6 +1,6 @@
 """FastAPI entrypoint for the analytics service.
 
-P0: health and readiness only. Later phases add skill extraction, trends,
+Health and readiness, plus the trend API (/v1/trends). Later phases add
 resume parsing, problem generation, the agent and the MCP server
 (docs/DESIGN.md §4 ②③④⑤⑥).
 """
@@ -8,12 +8,16 @@ resume parsing, problem generation, the agent and the MCP server
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 from functools import lru_cache
 
 from fastapi import FastAPI, Response, status
+from psycopg_pool import AsyncConnectionPool
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .health import build_checks, run_checks
+from .trends.api import router as trends_router
+from .trends.repo import PgTrendRepo
 
 SERVICE = "analytics"
 
@@ -38,7 +42,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     logging.basicConfig(level=settings.log_level.upper())
     checks = build_checks(settings.database_url, settings.redis_url, settings.kafka_brokers)
 
-    app = FastAPI(title=f"SkillRadar {SERVICE}", version=settings.app_version)
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        pool = None
+        if settings.database_url and not hasattr(app.state, "trend_repo"):
+            dsn = settings.database_url.replace("postgres://", "postgresql://", 1)
+            pool = AsyncConnectionPool(dsn, min_size=1, max_size=8, open=False)
+            await pool.open()
+            app.state.trend_repo = PgTrendRepo(pool)
+        yield
+        if pool is not None:
+            await pool.close()
+
+    app = FastAPI(title=f"SkillRadar {SERVICE}", version=settings.app_version, lifespan=lifespan)
+    app.include_router(trends_router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

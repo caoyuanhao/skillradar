@@ -260,7 +260,7 @@ function renderRows() {
   const card = $('#reviewCard');
   if (!cur || !cur.review) { card.style.display = 'none'; return; }
   card.style.display = 'block';
-  $('#rtitle').textContent = cur.adjudicate ? 'Adjudicate: you vs. Claude vs. extractor' : 'Disagreements to resolve';
+  $('#rtitle').textContent = cur.adjudicate ? (cur.hide_extractor ? 'Adjudicate: you vs. Claude' : 'Adjudicate: you vs. Claude vs. extractor') : 'Disagreements to resolve';
   const box = $('#rows'); box.innerHTML = '';
   const rows = (cur.rows || []).filter(r => !r.agree);
   $('#rcount').textContent = `${rows.filter(r => !resolved.has(r.id)).length} open / ${rows.length}`;
@@ -271,7 +271,8 @@ function renderRows() {
     const badge = (label, req, unsure) => { const e = document.createElement('span'); e.className = 'badge' + (req ? ' has' : ''); e.textContent = label + ': ' + short(req) + (unsure ? '?' : ''); return e; };
     row.append(name);
     if (cur.adjudicate) row.append(badge('you', r.human_req, r.human_unsure));
-    row.append(badge(cur.adjudicate ? 'Claude' : 'model', r.model_req, r.model_unsure), badge('extractor', r.extractor_req));
+    row.append(badge(cur.adjudicate ? 'Claude' : 'model', r.model_req, r.model_unsure));
+    if (!cur.hide_extractor) row.append(badge('extractor', r.extractor_req));
     for (const choice of ['required', 'preferred', 'mentioned', 'absent']) {
       const btn = document.createElement('button');
       btn.textContent = choice === 'absent' ? 'Absent' : short(choice);

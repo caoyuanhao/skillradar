@@ -33,6 +33,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -97,6 +98,59 @@ type app struct {
 	prelabels map[int64]Label
 	// adjudication mode: the human's independent labels (with prelabels as the second annotator)
 	human map[int64]Label
+	// hideExtractor leaves the extractor out of adjudication entirely
+	hideExtractor bool
+}
+
+type exclusions struct {
+	versions  map[int64]bool
+	companies map[string]bool
+}
+
+// loadExclusions collects postings and companies a new draw must avoid, so a
+// held-out set shares neither postings nor company writing styles with the
+// data the extractor was tuned on.
+func loadExclusions(ctx context.Context, pool *pgxpool.Pool, samples string, llm bool) (exclusions, error) {
+	ex := exclusions{versions: map[int64]bool{}, companies: map[string]bool{}}
+	for _, p := range strings.Split(samples, ",") {
+		if p = strings.TrimSpace(p); p == "" {
+			continue
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return ex, err
+		}
+		var s Sample
+		if err := json.Unmarshal(data, &s); err != nil {
+			return ex, fmt.Errorf("%s: %w", p, err)
+		}
+		for _, it := range s.Items {
+			ex.versions[it.VersionID] = true
+			ex.companies[it.Company] = true
+		}
+	}
+	if llm {
+		rows, err := pool.Query(ctx, `SELECT DISTINCT e.job_version_id, c.name FROM skills.llm_extractions e
+			JOIN ingestion.job_versions v ON v.id = e.job_version_id
+			JOIN ingestion.jobs j ON j.id = v.job_id
+			JOIN ingestion.companies c ON c.id = j.company_id`)
+		if err != nil {
+			return ex, err
+		}
+		for rows.Next() {
+			var v int64
+			var c string
+			if err := rows.Scan(&v, &c); err != nil {
+				return ex, err
+			}
+			ex.versions[v] = true
+			ex.companies[c] = true
+		}
+		if err := rows.Err(); err != nil {
+			return ex, err
+		}
+	}
+	return ex, nil
 }
 
 func main() {
@@ -108,6 +162,9 @@ func main() {
 	prelabelPath := flag.String("prelabels", "", "review mode: model pre-labels (jsonl) to adjudicate against the extractor")
 	humanPath := flag.String("human", "", "adjudication mode: human labels (jsonl); requires -prelabels")
 	outName := flag.String("out", "", "labels file name inside -dir (default labels.jsonl, gold.jsonl in adjudication mode)")
+	exclude := flag.String("exclude", "", "comma-separated sample.json files whose postings and companies a new draw must avoid")
+	excludeLLM := flag.Bool("exclude-llm", false, "a new draw also avoids postings (and their companies) used for LLM skill discovery")
+	hideExt := flag.Bool("hide-extractor", false, "adjudication without the extractor's output (unbiased gold set)")
 	flag.Parse()
 	if *humanPath != "" && *prelabelPath == "" {
 		log.Fatal("-human requires -prelabels (the second annotator)")
@@ -127,14 +184,17 @@ func main() {
 	must(err)
 	must(os.MkdirAll(*dir, 0o755))
 
-	a := &app{pool: pool, tax: tax, labelsPath: filepath.Join(*dir, *outName), labels: map[int64]Label{}}
+	a := &app{pool: pool, tax: tax, labelsPath: filepath.Join(*dir, *outName), labels: map[int64]Label{}, hideExtractor: *hideExt}
 	samplePath := filepath.Join(*dir, "sample.json")
 	if data, err := os.ReadFile(samplePath); err == nil {
 		must(json.Unmarshal(data, &a.sample))
 		log.Printf("loaded existing sample: %d items", len(a.sample.Items))
 	} else {
-		a.sample, err = drawSample(ctx, pool, *n, *seed)
+		ex, err := loadExclusions(ctx, pool, *exclude, *excludeLLM)
 		must(err)
+		a.sample, err = drawSample(ctx, pool, *n, *seed, ex)
+		must(err)
+		log.Printf("excluded %d postings and %d companies from the draw", len(ex.versions), len(ex.companies))
 		data, _ := json.MarshalIndent(a.sample, "", "  ")
 		must(os.WriteFile(samplePath, append(data, '\n'), 0o644))
 		log.Printf("drew new sample: %d items -> %s", len(a.sample.Items), samplePath)
@@ -170,7 +230,7 @@ func main() {
 // company: 30% entry-level (intern / new grad), the rest proportional to role
 // family with at least 2 per family. Ordering by md5(seed || id) makes the
 // draw reproducible.
-func drawSample(ctx context.Context, pool *pgxpool.Pool, n int, seed string) (Sample, error) {
+func drawSample(ctx context.Context, pool *pgxpool.Pool, n int, seed string, ex exclusions) (Sample, error) {
 	rows, err := pool.Query(ctx, `SELECT v.id, j.id, c.name, v.title, p.family, p.level, v.content_hash
 		FROM ingestion.jobs j
 		JOIN ingestion.companies c ON c.id = j.company_id
@@ -201,7 +261,7 @@ func drawSample(ctx context.Context, pool *pgxpool.Pool, n int, seed string) (Sa
 			if quota == 0 {
 				return
 			}
-			if taken[s.VersionID] || perCompany[s.Company] >= 2 || !pred(s) {
+			if taken[s.VersionID] || perCompany[s.Company] >= 2 || ex.versions[s.VersionID] || ex.companies[s.Company] || !pred(s) {
 				continue
 			}
 			taken[s.VersionID] = true
@@ -277,7 +337,11 @@ type ReviewRow struct {
 
 func (a *app) review(ctx context.Context, versionID int64) (Label, []ReviewRow, error) {
 	pre := a.prelabels[versionID]
-	rows, err := a.pool.Query(ctx, `SELECT skill_id, requirement FROM skills.job_skills WHERE job_version_id = $1`, versionID)
+	query := `SELECT skill_id, requirement FROM skills.job_skills WHERE job_version_id = $1`
+	if a.hideExtractor {
+		query += ` AND false`
+	}
+	rows, err := a.pool.Query(ctx, query, versionID)
 	if err != nil {
 		return pre, nil, err
 	}
@@ -412,7 +476,7 @@ func (a *app) item(w http.ResponseWriter, r *http.Request) {
 	label, has := a.labels[it.VersionID]
 	a.mu.Unlock()
 	resp := map[string]any{"index": i, "item": it, "text": text, "text_sha": hex.EncodeToString(sum[:8]),
-		"label": label, "has_label": has, "review": a.prelabels != nil, "adjudicate": a.human != nil}
+		"label": label, "has_label": has, "review": a.prelabels != nil, "adjudicate": a.human != nil, "hide_extractor": a.hideExtractor}
 	if a.human != nil {
 		resp["human"] = a.human[it.VersionID]
 	}

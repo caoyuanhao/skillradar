@@ -1,0 +1,276 @@
+{
+  "created_at": "2026-11-17T00:23:18Z",
+  "seed": "skillradar-eval-holdout-v1",
+  "items": [
+    {
+      "version_id": 67626,
+      "job_id": 67626,
+      "company": "Rocket Lab USA",
+      "title": "HITL Engineer I",
+      "family": "software",
+      "level": "new_grad",
+      "content_hash": "2c79a970fec54a99f44c8a79464e36c178f92b5c44e7060f52dbaf9159c31a1d"
+    },
+    {
+      "version_id": 25207,
+      "job_id": 25207,
+      "company": "C3.ai",
+      "title": "Data Science - Intern (Summer 2027)",
+      "family": "ml_ai",
+      "level": "intern",
+      "content_hash": "24e6b7e356fcac1cfcbc6830923ca737c29e83059f87e878ac00d3df58de7cc4"
+    },
+    {
+      "version_id": 67781,
+      "job_id": 67770,
+      "company": "Rocket Lab USA",
+      "title": "Security Analyst Intern Spring 2027",
+      "family": "security",
+      "level": "intern",
+      "content_hash": "dd8b3fbab9ca769eb9809f565d2af6d8b324f25a71926b997a97083dbd6a1d86"
+    },
+    {
+      "version_id": 97241,
+      "job_id": 58939,
+      "company": "Olsson",
+      "title": "Structural Engineering Internship - Federal Infrastructure",
+      "family": "infra_devops",
+      "level": "intern",
+      "content_hash": "d21f9f84ef6298cb658e5fef517ee7bf0307685f62967358e0aebe62c4a89501"
+    },
+    {
+      "version_id": 18734,
+      "job_id": 18734,
+      "company": "Applied Intuition",
+      "title": "OTA/Cloud Validation Engineer - New Grad (2027)",
+      "family": "infra_devops",
+      "level": "new_grad",
+      "content_hash": "32e0e1c6bbbac681d7cc8faeb5b7db0d24ebda28f59173aca53eeb05e9254d95"
+    },
+    {
+      "version_id": 92424,
+      "job_id": 91163,
+      "company": "SharkNinja",
+      "title": "Spring 2027: Digital \u0026 Website Technology Intern",
+      "family": "software",
+      "level": "intern",
+      "content_hash": "17f00b36d899881946869f347c9833bd8b4c92e22d66683f7f43f7081c843ae7"
+    },
+    {
+      "version_id": 25355,
+      "job_id": 25355,
+      "company": "Cambridge Consultants",
+      "title": "PhD Robotics Engineering Internship (2027 start)",
+      "family": "hardware",
+      "level": "intern",
+      "content_hash": "2a6538d5440f52210a8dcb5f36b1a8260aeea6f89690c72082cc8605bb020ded"
+    },
+    {
+      "version_id": 13509,
+      "job_id": 13482,
+      "company": "Agoda",
+      "title": "[Summer Internship 2027] Data Internship BKK",
+      "family": "data",
+      "level": "intern",
+      "content_hash": "e5eccababff1b66cc06c4a1915045e3de60f073e67ac69e6772b8ce3982c1a39"
+    },
+    {
+      "version_id": 89856,
+      "job_id": 2239,
+      "company": "Coinbase",
+      "title": "Software Engineer-1, Money Movement",
+      "family": "software",
+      "level": "new_grad",
+      "content_hash": "bc277ccb32af552b92b3a3723ed33020b01c1f673bb29c2b4ee7b27c344aab42"
+    },
+    {
+      "version_id": 25119,
+      "job_id": 25119,
+      "company": "Built Technologies",
+      "title": "Senior Engineering Manager, Data Platform",
+      "family": "data",
+      "level": "manager",
+      "content_hash": "7846214c15ae335930dd60824eea0ffe6b3503c20ecc644fc5fcb9816e5d7fd3"
+    },
+    {
+      "version_id": 37925,
+      "job_id": 37925,
+      "company": "Figure",
+      "title": "Data Quality Analyst",
+      "family": "data",
+      "level": "mid",
+      "content_hash": "bcd749f04a9a73c0d99f793e46a68e3dab80fd4ff53c8a3f6bc7eb4fff213641"
+    },
+    {
+      "version_id": 39442,
+      "job_id": 39442,
+      "company": "Freedom Technology Solutions Group",
+      "title": "Information Review and Release Analyst 547",
+      "family": "data",
+      "level": "mid",
+      "content_hash": "99d8b0b14a55386c6e955d17b29c4b458ad94b40372aff697bc73e14b796aeba"
+    },
+    {
+      "version_id": 57968,
+      "job_id": 57968,
+      "company": "Observable Space",
+      "title": "Sr. Optical Engineer",
+      "family": "hardware",
+      "level": "senior",
+      "content_hash": "85b3ee9446632497a713a5d7dbf191a0a88de99de850330dd7306ebe8b43cd58"
+    },
+    {
+      "version_id": 28527,
+      "job_id": 28527,
+      "company": "CircuitHub",
+      "title": "Software Engineer, Robotics",
+      "family": "hardware",
+      "level": "mid",
+      "content_hash": "5740c38ff691acd1e1398cabaa076e238318dfb6d5573916eca770004ae38e66"
+    },
+    {
+      "version_id": 93733,
+      "job_id": 71803,
+      "company": "SiTime",
+      "title": "Principal Analog Design Engineer | 10000",
+      "family": "hardware",
+      "level": "staff_plus",
+      "content_hash": "0d7d5863943a8ecf7b53210b718c159be23c342b7a98b2c103658e6216db417a"
+    },
+    {
+      "version_id": 14564,
+      "job_id": 14564,
+      "company": "AlphaSense",
+      "title": "Staff Platform Engineer, Core Cloud Platform",
+      "family": "infra_devops",
+      "level": "staff_plus",
+      "content_hash": "f677ff05310dd26a85169b398cc03a9f2889f890ea4ac911ac6b8ea35d5f373f"
+    },
+    {
+      "version_id": 96171,
+      "job_id": 57510,
+      "company": "Northwood Space",
+      "title": "Senior Infrastructure Engineer (Platform)",
+      "family": "infra_devops",
+      "level": "senior",
+      "content_hash": "0c6068f972fc271fd3ec64c8ae6ac2a91942f9cd083f8a98d98c0e57ecccea2c"
+    },
+    {
+      "version_id": 26973,
+      "job_id": 26973,
+      "company": "Celonis",
+      "title": "AI and Value Transformation Consultant - Defence \u0026 Government - SC cleared",
+      "family": "ml_ai",
+      "level": "mid",
+      "content_hash": "2a4865dab9f69d151e462cdef8a4016e21c175eb86f1c33b12ef594f82086c5b"
+    },
+    {
+      "version_id": 96674,
+      "job_id": 37016,
+      "company": "Fanatics",
+      "title": "AI Enablement \u0026 Business Operations Associate",
+      "family": "ml_ai",
+      "level": "mid",
+      "content_hash": "bb3f596561e662f701ca2e9825927d79826a3ccf5f4fd0b046766557e4424d75"
+    },
+    {
+      "version_id": 36680,
+      "job_id": 36680,
+      "company": "Extreme Networks",
+      "title": "AI Principal Machine Learning Engineer (10189)",
+      "family": "ml_ai",
+      "level": "staff_plus",
+      "content_hash": "1be2d72a999d715438f512589afb9fbf5f995233a2e7d60f43def4279735ac79"
+    },
+    {
+      "version_id": 96532,
+      "job_id": 93275,
+      "company": "Veeam Software",
+      "title": "Performance QA Engineer",
+      "family": "qa",
+      "level": "mid",
+      "content_hash": "bdbed82a72aefb04f281a8c045410c60672c26415d277a691263689d51cd29a9"
+    },
+    {
+      "version_id": 66454,
+      "job_id": 66454,
+      "company": "Relativity Space",
+      "title": "Staff Assembly, Integration \u0026 Test (AIT) Engineer",
+      "family": "qa",
+      "level": "staff_plus",
+      "content_hash": "19583a683d7949aa37402639bc9ef6b0dfcf691719b6097382d6f13433f3c467"
+    },
+    {
+      "version_id": 38404,
+      "job_id": 38404,
+      "company": "Flagship Pioneering",
+      "title": "FL114: Scientist, Genomics",
+      "family": "research",
+      "level": "mid",
+      "content_hash": "f80dbb738ffcdf53addd460f2bdb6236d13ade61b673419e1a71aab73754a8ac"
+    },
+    {
+      "version_id": 61869,
+      "job_id": 61869,
+      "company": "PingWind",
+      "title": "Research and Development Specialist SME",
+      "family": "research",
+      "level": "mid",
+      "content_hash": "2259ea6bd9317675afae0791b4fae78f0a5cd17e2e91c3f4f4877067ec0142d6"
+    },
+    {
+      "version_id": 21158,
+      "job_id": 21158,
+      "company": "Audax Group",
+      "title": "Security Risk Analyst",
+      "family": "security",
+      "level": "mid",
+      "content_hash": "7086f62c9ae1873ed9870ca71102210bdf155846b99114738775fc5ab340f536"
+    },
+    {
+      "version_id": 54889,
+      "job_id": 54889,
+      "company": "Mistral AI",
+      "title": "CyberSecurity, Platform Security Engineer",
+      "family": "security",
+      "level": "mid",
+      "content_hash": "38a67c98f3336798bb9d4af8c068017c5e2729ae7a4368d0a4b6d5d295b75977"
+    },
+    {
+      "version_id": 20255,
+      "job_id": 20255,
+      "company": "Astera Labs",
+      "title": "Principal CAD Methodology Engineer, Physical Design",
+      "family": "software",
+      "level": "staff_plus",
+      "content_hash": "aa07ae6bb6dfbce2b4768eca1c9ac87ef8be0d685d2827c231850fa066480e88"
+    },
+    {
+      "version_id": 60579,
+      "job_id": 60579,
+      "company": "Path Robotics",
+      "title": "Engineering Manager, Tier 2 Support",
+      "family": "software",
+      "level": "manager",
+      "content_hash": "f6259d6a42e0de47e2c29cb2e5e78e28d09e44703fdb0df8aa6cf6540a1b87cd"
+    },
+    {
+      "version_id": 28443,
+      "job_id": 28443,
+      "company": "Checkout.com",
+      "title": "Specialist, Implementation Engineering",
+      "family": "software",
+      "level": "mid",
+      "content_hash": "bb9520f21508835d13a6b3ca97a2c5d03456139c96c122ecbfd65b04f17aa337"
+    },
+    {
+      "version_id": 60809,
+      "job_id": 60809,
+      "company": "PatientPoint",
+      "title": "Principal Engineer",
+      "family": "software",
+      "level": "staff_plus",
+      "content_hash": "2072d003de5466a83bb140b8808a48c06609bea0f02bc5509094d89faed40b5d"
+    }
+  ]
+}

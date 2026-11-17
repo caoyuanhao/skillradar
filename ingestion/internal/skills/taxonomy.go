@@ -31,12 +31,17 @@ type Skill struct {
 	exclude []*regexp.Regexp
 }
 
+// EngineRevision changes whenever matching or section detection changes in a
+// way that alters results, so stored extractions are recomputed. Bump it
+// together with such changes.
+const EngineRevision = "sections-3"
+
 type Taxonomy struct {
 	Categories map[string]string `yaml:"categories"`
 	Skills     []Skill           `yaml:"skills"`
 
-	// Version identifies the file content; extraction results record it so
-	// a taxonomy change triggers re-extraction.
+	// Version identifies the file content plus EngineRevision; extraction
+	// results record it so a taxonomy or engine change triggers re-extraction.
 	Version string `yaml:"-"`
 	byID    map[string]*Skill
 }
@@ -54,7 +59,7 @@ func ParseTaxonomy(data []byte) (*Taxonomy, error) {
 	if err := yaml.Unmarshal(data, &t); err != nil {
 		return nil, fmt.Errorf("taxonomy: %w", err)
 	}
-	sum := sha256.Sum256(data)
+	sum := sha256.Sum256(append([]byte(EngineRevision+"\n"), data...))
 	t.Version = hex.EncodeToString(sum[:])[:12]
 	if err := t.validate(); err != nil {
 		return nil, err

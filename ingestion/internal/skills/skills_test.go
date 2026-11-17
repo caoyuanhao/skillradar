@@ -140,6 +140,20 @@ func TestLineSectionCues(t *testing.T) {
 		{"Experience with SwiftUI", SectionRequired}, // content, not a heading
 		{"Experience with scripting (Python, shell). Preferred Skills:", SectionRequired},
 		{"- CI/CD pipelines", SectionPreferred}, // after the glued "Preferred Skills:" heading
+		{"Benefits", SectionOther},
+		{"Must possess a Bachelor's degree and 5 years of experience with Java and Lucene.", SectionOther}, // only intro/responsibility lines are promoted
+		{"What you'll do", SectionResponsibility},
+		{"Must possess a Bachelor's degree and 5 years of experience with Java and Lucene.", SectionRequired},
+		{"While not essential requirements, we would also be very interested if you have experience with any of the following:", SectionResponsibility},
+		{"- ROS or other robotics middleware", SectionPreferred},
+		{"About the team", SectionOther},
+		{"This place moves fast, and we're looking for people who are:", SectionOther},
+		{"- Hungry and driven", SectionOther}, // a culture list, not requirements
+		{"The role", SectionResponsibility},
+		{"Applicants will interview based on hiring needs and qualifications. Responsibilities may include:", SectionResponsibility},
+		{"- Write C++ software", SectionResponsibility},
+		{"If this sounds like you, we are looking for candidates who have:", SectionResponsibility},
+		{"- Experience with Meta Ads", SectionRequired},
 	}
 	var text []string
 	for _, l := range lines {
@@ -170,6 +184,15 @@ func TestHeadings(t *testing.T) {
 		"About Us":                 SectionOther,
 		"ITAR Requirements":        SectionOther,
 		"Protecting Yourself from Recruitment Scams": SectionOther,
+		"It's Great if you have:":                    SectionPreferred,
+		"What Sets You Apart:":                       SectionPreferred,
+		"What we look for":                           SectionRequired,
+		"What you can bring":                         SectionRequired,
+		"You will also have:":                        SectionRequired,
+		"The impact you will have:":                  SectionOther,
+		"What's In It For You:":                      SectionOther,
+		"Why Cambridge Consultants?":                 SectionOther,
+		"Pay":                                        SectionOther,
 	}
 	for h, want := range cases {
 		got, ok := classifyHeading(h)

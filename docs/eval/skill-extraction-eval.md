@@ -181,3 +181,19 @@ The held-out numbers are the ones to quote. The gap shows how much the tuning se
 Blind agreement between the annotators was F1 63.7% (174 shared, 162 Claude only, 36 human only; level agreement 85.6%), close to the first set's 65.7%. Every label from both annotators was accepted at adjudication, so the gold set is their union. The second annotator's 100% precision in the full report reflects that, not superior accuracy. A union gold set is generous, which works against the extractor's recall, not in its favor.
 
 Next steps, to be checked on a third fresh set rather than this one: requirement detection inside unstructured paragraphs, "great if you have"-style preferred headings, and better coverage of broad concepts (possibly an LLM pass for those categories only).
+
+## Round 3: requirement levels
+
+Fixes for the level errors the held-out set exposed. Each pattern was checked against a corpus sample of 3,000 random postings (old vs. new section per line, random changed lines read by hand) before it was kept.
+
+- **Headings.** New preferred headings: "It's great if you have", "What sets you apart", "Even better", "Not essential". New required headings: "What we look for", "What you can bring", "You will also have". New other headings: "Why <company>?", "Pay", "What's in it for you", "The impact you will have". Short questions ("Why Acme?") can now be headings.
+- **Lead-in sentences.** A long sentence ending in a colon switches the section by its last clause: "…we would also be very interested if you have any of the following:" starts a preferred list, "…candidates who have:" a required one. "We're looking for people who are:" (a culture list) and "Responsibilities may include:" change nothing.
+- **Unstructured ads.** A line starting with "Must possess" under the intro or responsibilities counts as required (single-paragraph legal job ads).
+- **Engine revision.** The extraction version now hashes the section-detection revision together with the taxonomy file, so a change to the engine re-extracts the corpus like a taxonomy change does.
+
+| Extractor requirement level accuracy | Before | After |
+|---|---|---|
+| Tuning set (50 postings) | 91.5% | 92.3% |
+| Held-out set (27 postings) | 70.8% | 87.8% |
+
+Skill precision and recall are unchanged on both sets. The held-out set is no longer unseen for requirement levels: the 87.8% is a tuned number, and the 70.8% in the section above stays the unbiased figure until a third set is labeled.

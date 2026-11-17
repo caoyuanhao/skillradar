@@ -145,7 +145,7 @@ Against the gold set: human blind labels F1 67.8% (P 88.9%, R 54.7%), Claude F1 
 
 ### Caveat: the extractor score is optimistic
 
-The extractor's output was visible during adjudication, which can anchor decisions toward it. In particular, 28 gold labels came from candidates neither annotator chose. Its precision here (98.8%) should be read as an upper bound. A held-out set adjudicated *without* the extractor column is the planned unbiased check.
+The extractor's output was visible during adjudication, which can anchor decisions toward it. In particular, 28 gold labels came from candidates neither annotator chose. Its precision here (98.8%) should be read as an upper bound. The held-out set below, adjudicated *without* the extractor column, is the unbiased check.
 
 ## Round 2: fixes driven by this set
 
@@ -159,4 +159,25 @@ Changes:
 - **Sections.** "Your Story" and similar headings are requirement sections. Short lines such as "Experience with SwiftUI" are list content, not headings. Requirement-style lines ("5+ years in…", "Proficiency with…") under a responsibilities heading count as required. A "preferred" inside parentheses, or a mid-sentence "ideally", no longer downgrades a whole line. A heading glued to the end of a line ("… shell). Preferred Skills:") now switches the section.
 - **Taxonomy.** "C/C++" now yields both C and C++. "TS/SCI" (a US security clearance) no longer counts as TypeScript; across the corpus this removed about 1,600 false TypeScript hits. "Experimentation" alone no longer maps to A/B Testing. 16 skills were added from the annotators' notes (see above).
 
-These fixes were tuned on the same 50 postings they are scored on, so Round 2 numbers are optimistic. The next step is a fresh held-out set, labeled under the current guidelines and adjudicated without the extractor's output.
+These fixes were tuned on the same 50 postings they are scored on, so Round 2 numbers are optimistic. See the held-out validation below.
+
+## Held-out validation (unbiased)
+
+A second set of 30 postings was drawn with seed `skillradar-eval-holdout-v1`, excluding every posting and company in the 50-posting set above and in the LLM discovery pilot. Both annotators labeled it blind under the current guidelines (rules 1–11), and adjudication showed only the two annotators' labels: the extractor's output was hidden. None of the fixes above were tuned on these postings. Full report: [skill-extraction-holdout.md](skill-extraction-holdout.md). Data: `data/eval/holdout/`.
+
+3 postings were skipped as non-technical (security analyst, document release analyst, wet-lab genomics scientist), leaving **27 postings and 371 gold labels**.
+
+| Extractor (taxonomy `c876b6dd5602`) | Precision | Recall | F1 | Requirement level accuracy |
+|---|---|---|---|---|
+| Tuning set (Round 2, above) | 99.8% | 94.0% | 96.8% | 91.5% |
+| **Held-out set** | **95.7%** | **77.6%** | **85.7%** | **70.8%** |
+
+The held-out numbers are the ones to quote. The gap shows how much the tuning set was inflated by tuning and by anchoring on the extractor during adjudication.
+
+- **Precision holds up.** 13 false positives, mostly broad concepts (Algorithms 3, Cybersecurity 2).
+- **Recall drops on broad concepts.** Systems & CS fundamentals recall is 43% (System Design missed 6 times, Database Internals, Computer Networking, Distributed Systems), engineering practices 61%, data engineering 64%. Concrete technologies (languages 100%, cloud 96%, DevOps 97%, backend frameworks 94%) are still found reliably. Broad concepts are often paraphrased ("design systems end to end"), which a dictionary cannot match.
+- **Requirement levels are the weakest part.** Of 84 level errors, 50 are required skills reported as mentioned, and two postings account for 38 of the 84: a single-paragraph legal job ad whose requirements sit in the intro (26), and a posting whose requirements and tech stack are listed under "What you'll do" (12). The remaining errors include a "It's Great if you have:" heading read as required.
+
+Blind agreement between the annotators was F1 63.7% (174 shared, 162 Claude only, 36 human only; level agreement 85.6%), close to the first set's 65.7%. Every label from both annotators was accepted at adjudication, so the gold set is their union. The second annotator's 100% precision in the full report reflects that, not superior accuracy. A union gold set is generous, which works against the extractor's recall, not in its favor.
+
+Next steps, to be checked on a third fresh set rather than this one: requirement detection inside unstructured paragraphs, "great if you have"-style preferred headings, and better coverage of broad concepts (possibly an LLM pass for those categories only).

@@ -1,0 +1,30 @@
+# Server overrides for the always-on collector (Oracle Cloud Always Free,
+# ARM). Used together with deploy/compose/docker-compose.yml by deploy.sh.
+#
+# Runs only what collection needs: postgres, redis, redpanda, ingestion,
+# skill-extractor, trends-builder. Every port is bound to 127.0.0.1:
+# Docker-published ports bypass the host firewall, so nothing here may
+# listen on a public interface. Reach Postgres through an SSH tunnel
+# (see README.md).
+
+services:
+  postgres:
+    ports: !override ["127.0.0.1:5432:5432"]
+    mem_limit: 2g
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "effective_cache_size=1536MB", "-c", "work_mem=32MB"]
+
+  redis:
+    ports: !override ["127.0.0.1:6379:6379"]
+
+  redpanda:
+    ports: !override ["127.0.0.1:19092:19092"]
+
+  ingestion:
+    ports: !override ["127.0.0.1:8081:8081"]
+
+  skill-extractor:
+    ports: !override ["127.0.0.1:8083:8083"]
+    mem_limit: 768m
+
+  trends-builder:
+    mem_limit: 256m

@@ -12,6 +12,7 @@ import com.skillradar.core.trends.TrendEnums.Level;
 import com.skillradar.core.trends.TrendModels.CompanyHit;
 import com.skillradar.core.trends.TrendModels.CompanyStack;
 import com.skillradar.core.trends.TrendModels.GrowthResult;
+import com.skillradar.core.trends.TrendModels.SkillNetwork;
 import com.skillradar.core.trends.TrendModels.SkillRanking;
 import com.skillradar.core.trends.TrendModels.SkillTrend;
 import com.skillradar.core.trends.TrendModels.TrendMeta;
@@ -77,6 +78,13 @@ public class TrendsGraphQlController {
             return null;
         }
         return trends.company(companyId).orElse(null);
+    }
+
+    @QueryMapping
+    public SkillNetwork skillNetwork(
+            @Argument int nodes, @Argument double minLift, @Argument int minRoles, @Argument int perNode) {
+        return trends.network(
+                Math.clamp(nodes, 5, 150), Math.clamp(minLift, 1.0, 50.0), Math.max(minRoles, 1), Math.clamp(perNode, 1, 20));
     }
 
     private static int clamp(int limit) {

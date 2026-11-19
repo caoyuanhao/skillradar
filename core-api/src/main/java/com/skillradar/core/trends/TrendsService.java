@@ -12,6 +12,7 @@ import com.skillradar.core.trends.TrendEnums.Level;
 import com.skillradar.core.trends.TrendModels.CompanyHit;
 import com.skillradar.core.trends.TrendModels.CompanyStack;
 import com.skillradar.core.trends.TrendModels.GrowthResult;
+import com.skillradar.core.trends.TrendModels.SkillNetwork;
 import com.skillradar.core.trends.TrendModels.SkillRanking;
 import com.skillradar.core.trends.TrendModels.SkillTrend;
 import com.skillradar.core.trends.TrendModels.TrendMeta;
@@ -93,6 +94,18 @@ public class TrendsService {
                 .build()
                 .toUriString();
         return read(uri, CompanyList.class).companies();
+    }
+
+    public SkillNetwork network(int nodes, double minLift, int minRoles, int perNode) {
+        var uri = UriComponentsBuilder.fromPath(BASE + "/network")
+                .queryParam("nodes", nodes)
+                .queryParam("min_lift", minLift)
+                .queryParam("min_roles", minRoles)
+                .queryParam("per_node", perNode)
+                .encode()
+                .build()
+                .toUriString();
+        return read(uri, SkillNetwork.class);
     }
 
     public Optional<CompanyStack> company(long id) {

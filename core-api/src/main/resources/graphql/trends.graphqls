@@ -34,6 +34,9 @@ type Query {
 
     "A company's tech stack. Null if unknown."
     company(id: ID!): CompanyStack
+
+    "Co-occurrence network of the most-demanded tech skills (latest week); each node keeps its perNode strongest edges."
+    skillNetwork(nodes: Int = 60, minLift: Float = 1.5, minRoles: Int = 30, perNode: Int = 4): SkillNetwork!
 }
 
 enum Family {
@@ -229,4 +232,25 @@ type CompanySkill {
     category: String!
     roles: Int!
     share: Float!
+}
+
+type SkillNetwork {
+    week: String!
+    nodes: [NetworkNode!]!
+    edges: [NetworkEdge!]!
+}
+
+type NetworkNode {
+    id: ID!
+    name: String!
+    category: String!
+    roles: Int!
+    share: Float!
+}
+
+type NetworkEdge {
+    source: ID!
+    target: ID!
+    roles: Int!
+    lift: Float!
 }

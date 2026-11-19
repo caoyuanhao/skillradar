@@ -224,3 +224,32 @@ async def company_stack(
         raise HTTPException(404, f"unknown company {company_id}")
     _round(stack["skills"], "share")
     return {"week": w, **stack}
+
+
+def sparsify(edges: list[dict[str, Any]], per_node: int) -> list[dict[str, Any]]:
+    """Keep an edge if it is among the per_node highest-lift edges of either
+    endpoint, so every node keeps its strongest ties without a hairball."""
+    ranked: dict[str, list[dict[str, Any]]] = {}
+    for e in sorted(edges, key=lambda e: -float(e["lift"])):
+        ranked.setdefault(e["source"], []).append(e)
+        ranked.setdefault(e["target"], []).append(e)
+    keep = {id(e) for lst in ranked.values() for e in lst[:per_node]}
+    return [e for e in edges if id(e) in keep]
+
+
+@router.get("/network")
+async def network(
+    repo: Repo,
+    nodes: Annotated[int, Query(ge=5, le=150)] = 60,
+    min_lift: Annotated[float, Query(ge=1.0, le=50.0)] = 1.5,
+    min_roles: Annotated[int, Query(ge=1)] = 30,
+    per_node: Annotated[int, Query(ge=1, le=20)] = 4,
+) -> dict[str, Any]:
+    """Co-occurrence network of the most-demanded tech skills (latest week)."""
+    w = await resolve_week(repo, None)
+    top, edges = await repo.network(w, nodes, min_lift, min_roles)
+    return {
+        "week": w,
+        "nodes": _round(top, "share"),
+        "edges": _round(sparsify(edges, per_node), "lift"),
+    }

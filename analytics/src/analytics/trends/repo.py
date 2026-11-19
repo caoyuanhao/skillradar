@@ -36,6 +36,9 @@ class TrendRepo(Protocol):
     async def company_stack(
         self, company_id: int, week: date, limit: int
     ) -> dict[str, Any] | None: ...
+    async def network(
+        self, week: date, nodes: int, min_lift: float, min_roles: int
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]: ...
 
 
 class PgTrendRepo:
@@ -227,3 +230,25 @@ class PgTrendRepo:
             locals(),
         )
         return {**company, "skills": skills}
+
+    async def network(self, week, nodes, min_lift, min_roles):
+        """The most-demanded tech skills of a week and every co-occurrence
+        edge among them that clears the lift and support floors."""
+        top = await self._all(
+            """SELECT s.id, s.name, s.category, w.roles, w.share
+               FROM skills.skill_weekly_stats w JOIN skills.skills s ON s.id = w.skill_id
+               WHERE w.week = %(week)s AND w.cohort = 'open' AND w.family = 'tech'
+                 AND w.level = 'all'
+               ORDER BY w.share DESC, s.id LIMIT %(nodes)s""",
+            {"week": week, "nodes": nodes},
+        )
+        ids = [n["id"] for n in top]
+        edges = await self._all(
+            """SELECT skill_a AS source, skill_b AS target, roles, lift
+               FROM skills.skill_cooccurrence
+               WHERE week = %(week)s AND skill_a = ANY (%(ids)s) AND skill_b = ANY (%(ids)s)
+                 AND lift >= %(min_lift)s AND roles >= %(min_roles)s
+               ORDER BY lift DESC""",
+            {"week": week, "ids": ids, "min_lift": min_lift, "min_roles": min_roles},
+        )
+        return top, edges

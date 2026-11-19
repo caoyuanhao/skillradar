@@ -125,3 +125,29 @@ def test_skill_detail_and_posting_age():
     age = body["posting_age"]
     assert age["recent_share"] == 0.5 and age["long_open_share"] == 0.25 and age["ratio"] == 2.0
     assert client(FakeRepo(2)).get("/v1/trends/skills/cobol").status_code == 404
+
+
+def test_sparsify_keeps_each_nodes_strongest_edges():
+    from analytics.trends.api import sparsify
+
+    edges = [
+        {"source": "a", "target": "b", "lift": 9.0},
+        {"source": "a", "target": "c", "lift": 5.0},
+        {"source": "a", "target": "d", "lift": 2.0},
+        {"source": "c", "target": "d", "lift": 1.5},
+    ]
+    kept = {(e["source"], e["target"]) for e in sparsify(edges, per_node=1)}
+    # a keeps a-b; b keeps a-b; c keeps a-c; d keeps a-d (its strongest).
+    assert kept == {("a", "b"), ("a", "c"), ("a", "d")}
+
+
+def test_network_endpoint():
+    class NetRepo(FakeRepo):
+        async def network(self, week, nodes, min_lift, min_roles):
+            top = [{"id": "python", "name": "Python", "category": "language", "roles": 9,
+                    "share": 0.123456}]  # fmt: skip
+            return top, [{"source": "aws", "target": "python", "roles": 50, "lift": 1.23456}]
+
+    body = client(NetRepo(2)).get("/v1/trends/network?nodes=10").json()
+    assert body["nodes"][0]["share"] == 0.1235
+    assert body["edges"][0]["lift"] == 1.2346

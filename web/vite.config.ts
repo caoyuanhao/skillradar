@@ -16,6 +16,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': { target: 'http://localhost:8080', changeOrigin: true },
+      '/graphql': { target: 'http://localhost:8080', changeOrigin: true },
       ...svc('core-api', 8080),
       ...svc('ingestion', 8081),
       ...svc('judge', 8082),

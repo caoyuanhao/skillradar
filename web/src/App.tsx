@@ -1,89 +1,51 @@
-import { useCallback, useEffect, useState } from 'react'
-import { SERVICES, fetchHealth, type ServiceHealth, type Status } from './services'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Suspense, lazy } from 'react'
+import { BrowserRouter, NavLink, Route, Routes } from 'react-router'
+import { CompaniesPage, CompanyPage } from './pages/CompaniesPage'
+import SkillsPage from './pages/SkillsPage'
+import StatusPage from './pages/StatusPage'
 
-const REFRESH_MS = 10_000
+// Chart-heavy pages load on demand (Recharts, d3-force).
+const SkillPage = lazy(() => import('./pages/SkillPage'))
+const NetworkPage = lazy(() => import('./pages/NetworkPage'))
 
-function Badge({ status }: { status: Status }) {
-  return <span className={`badge badge-${status.toLowerCase()}`}>{status}</span>
-}
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+})
+
+const NAV = [
+  ['/', 'Skills'],
+  ['/network', 'Co-occurrence'],
+  ['/companies', 'Companies'],
+  ['/status', 'System'],
+] as const
 
 export default function App() {
-  const [health, setHealth] = useState<Record<string, ServiceHealth>>({})
-  const [checkedAt, setCheckedAt] = useState<Date | null>(null)
-
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    const results = await Promise.all(SERVICES.map((s) => fetchHealth(s, signal)))
-    if (signal?.aborted) return
-    setHealth(Object.fromEntries(SERVICES.map((s, i) => [s.name, results[i]])))
-    setCheckedAt(new Date())
-  }, [])
-
-  useEffect(() => {
-    const ctrl = new AbortController()
-    // Polling an external system; state is only set after the fetches resolve.
-    // eslint-disable-next-line react/set-state-in-effect
-    void refresh(ctrl.signal)
-    const id = setInterval(() => void refresh(ctrl.signal), REFRESH_MS)
-    return () => {
-      ctrl.abort()
-      clearInterval(id)
-    }
-  }, [refresh])
-
-  const upCount = SERVICES.filter((s) => health[s.name]?.status === 'UP').length
-
   return (
-    <main className="page">
-      <header className="header">
-        <div>
-          <h1>SkillRadar</h1>
-          <p className="muted">System status · P0 skeleton</p>
-        </div>
-        <div className="summary">
-          <strong>
-            {upCount}/{SERVICES.length}
-          </strong>{' '}
-          services up
-          <button type="button" onClick={() => void refresh()}>
-            Refresh
-          </button>
-        </div>
-      </header>
-
-      <ul className="grid">
-        {SERVICES.map((s) => {
-          const h = health[s.name]
-          return (
-            <li key={s.name} className="card">
-              <div className="card-head">
-                <h2>{s.name}</h2>
-                {h ? <Badge status={h.status} /> : <span className="muted">checking…</span>}
-              </div>
-              <p className="muted small">
-                {s.lang}
-                {h?.version ? ` · ${h.version}` : ''}
-              </p>
-              <p className="small">{s.role}</p>
-              {h && Object.keys(h.checks).length > 0 && (
-                <ul className="checks">
-                  {Object.entries(h.checks).map(([name, st]) => (
-                    <li key={name}>
-                      <span>{name}</span>
-                      <Badge status={st} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {h?.error && <p className="error small">{h.error}</p>}
-            </li>
-          )
-        })}
-      </ul>
-
-      <footer className="muted small">
-        {checkedAt ? `Last checked ${checkedAt.toLocaleTimeString()}` : 'Checking…'} · auto-refresh every{' '}
-        {REFRESH_MS / 1000}s
-      </footer>
-    </main>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <nav className="topnav" aria-label="Main">
+          <span className="brand">SkillRadar</span>
+          {NAV.map(([to, label]) => (
+            <NavLink key={to} to={to} end={to === '/'}>
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+        <main className="page">
+          <Suspense fallback={<p className="muted">Loading…</p>}>
+          <Routes>
+            <Route path="/" element={<SkillsPage />} />
+            <Route path="/skills/:id" element={<SkillPage />} />
+            <Route path="/network" element={<NetworkPage />} />
+            <Route path="/companies" element={<CompaniesPage />} />
+            <Route path="/companies/:id" element={<CompanyPage />} />
+            <Route path="/status" element={<StatusPage />} />
+            <Route path="*" element={<p className="muted">Page not found.</p>} />
+          </Routes>
+          </Suspense>
+        </main>
+      </BrowserRouter>
+    </QueryClientProvider>
   )
 }

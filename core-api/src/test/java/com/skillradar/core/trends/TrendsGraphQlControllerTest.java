@@ -111,6 +111,18 @@ class TrendsGraphQlControllerTest {
     }
 
     @Test
+    void networkClampsArguments() {
+        given(trends.network(anyInt(), org.mockito.ArgumentMatchers.anyDouble(), anyInt(), anyInt()))
+                .willReturn(new TrendModels.SkillNetwork("2026-11-16", List.of(), List.of()));
+
+        graphQl.document("{ skillNetwork(nodes: 999, minLift: 0.2, perNode: 0) { week } }")
+                .execute()
+                .path("skillNetwork.week").entity(String.class).isEqualTo("2026-11-16");
+
+        verify(trends).network(150, 1.0, 30, 1);
+    }
+
+    @Test
     void blankCompanyQueryReturnsNothing() {
         graphQl.document("{ companies(query: \"   \") { id } }")
                 .execute()

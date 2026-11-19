@@ -88,4 +88,10 @@ public final class TrendModels {
     public record CompanySkill(String id, String name, String category, int roles, double share) {}
 
     public record CompanyStack(String week, long id, String name, String ats, List<CompanySkill> skills) {}
+
+    public record NetworkNode(String id, String name, String category, int roles, double share) {}
+
+    public record NetworkEdge(String source, String target, int roles, double lift) {}
+
+    public record SkillNetwork(String week, List<NetworkNode> nodes, List<NetworkEdge> edges) {}
 }

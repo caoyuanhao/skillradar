@@ -1,0 +1,43 @@
+# Server overrides for a 2 GB VM (Azure Standard_B1ms, 1 vCPU, x86).
+# Used with deploy/compose/docker-compose.yml when SERVER_PROFILE=azure-small
+# (the default in deploy.sh / migrate-db.sh).
+#
+# Same rules as compose.oracle.yml: only the collection services run, and
+# every port binds to 127.0.0.1 (Docker-published ports bypass the host
+# firewall). Memory is budgeted for 2 GB plus the 2 GB swap file that
+# bootstrap.sh adds on small machines; measured steady-state use of these
+# services is about 600 MB.
+
+services:
+  postgres:
+    ports: !override ["127.0.0.1:5432:5432"]
+    mem_limit: 640m
+    command: ["postgres", "-c", "shared_buffers=192MB", "-c", "effective_cache_size=512MB", "-c", "work_mem=16MB", "-c", "maintenance_work_mem=64MB"]
+
+  redis:
+    ports: !override ["127.0.0.1:6379:6379"]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]
+    mem_limit: 64m
+
+  redpanda:
+    ports: !override ["127.0.0.1:19092:19092"]
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=384M
+      - --overprovisioned
+      - --default-log-level=warn
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+    mem_limit: 512m
+
+  ingestion:
+    ports: !override ["127.0.0.1:8081:8081"]
+
+  skill-extractor:
+    ports: !override ["127.0.0.1:8083:8083"]
+
+  trends-builder:
+    mem_limit: 160m

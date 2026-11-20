@@ -2,7 +2,7 @@
 # One-time move of the local database to the server, so collection continues
 # where it stopped. Run LOCALLY after bootstrap.sh and a first deploy.sh:
 #
-#   deploy/oracle/migrate-db.sh ubuntu@<server-ip>
+#   deploy/server/migrate-db.sh <user>@<server-ip>
 #
 # Order keeps exactly one collector running at a time:
 #   1. stop local ingestion / skill-extractor / trends-builder
@@ -12,10 +12,12 @@
 set -euo pipefail
 
 host=${1:?usage: migrate-db.sh user@host}
-key=${SSH_KEY:-$HOME/.ssh/skillradar_oci}
+key=${SSH_KEY:-$HOME/.ssh/skillradar_server}
+profile=${SERVER_PROFILE:-azure-small}   # compose.<profile>.yml: azure-small | oracle
+[ -f "$(git rev-parse --show-toplevel)/deploy/server/compose.$profile.yml" ] || { echo "unknown SERVER_PROFILE $profile" >&2; exit 1; }
 ssh_cmd=(ssh -i "$key" -o StrictHostKeyChecking=accept-new "$host")
 local_compose=(docker compose -f deploy/compose/docker-compose.yml --profile apps)
-remote_compose='docker compose -f deploy/compose/docker-compose.yml -f deploy/oracle/compose.server.yml --env-file ~/skillradar.env --profile apps'
+remote_compose="docker compose -f deploy/compose/docker-compose.yml -f deploy/server/compose.$profile.yml --env-file ~/skillradar.env --profile apps"
 
 cd "$(git rev-parse --show-toplevel)"
 tmp=$(mktemp -d)

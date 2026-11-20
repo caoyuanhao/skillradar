@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Collector health at a glance. Run LOCALLY:  deploy/oracle/status.sh ubuntu@<server-ip>
+# Collector health at a glance. Run LOCALLY:  deploy/server/status.sh <user>@<server-ip>
 set -euo pipefail
 host=${1:?usage: status.sh user@host}
-key=${SSH_KEY:-$HOME/.ssh/skillradar_oci}
+key=${SSH_KEY:-$HOME/.ssh/skillradar_server}
 ssh -i "$key" -o StrictHostKeyChecking=accept-new "$host" '
     echo "deployed: $(cat ~/skillradar/DEPLOYED_REV 2>/dev/null || echo ?)   disk: $(df -h / | awk "NR==2{print \$3\"/\"\$2}")"
     docker ps --format "{{.Names}}\t{{.Status}}" | sort

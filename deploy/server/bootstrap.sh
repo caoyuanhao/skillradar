@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# One-time server setup (Ubuntu 24.04, ARM or x86). Run ON THE SERVER:
+# One-time server setup (Ubuntu 24.04, ARM or x86; Azure or Oracle). Run ON THE SERVER:
 #
 #   bash bootstrap.sh
 #
 # Installs Docker Engine + Compose from Docker's apt repository, creates
-# ~/skillradar.env with a random database password, and installs a daily
+# ~/skillradar.env with a random database password, adds swap on small
+# machines, and installs a daily
 # database backup (03:30 UTC, last 7 kept in ~/backups).
 set -euo pipefail
 
@@ -22,6 +23,21 @@ if ! command -v docker >/dev/null; then
     sudo systemctl enable --now docker
     sudo usermod -aG docker "$USER"
     echo "Docker installed. Log out and back in once so the docker group applies."
+fi
+
+# Small machines (< 4 GB, e.g. Azure B1ms): add a 2 GB swap file as a safety
+# margin for bursts (full re-extraction, trend builds); low swappiness keeps
+# steady-state work in RAM.
+mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+if [ "$mem_kb" -lt 4000000 ] && ! swapon --show | grep -q /swapfile; then
+    sudo fallocate -l 2G /swapfile
+    sudo chmod 600 /swapfile
+    sudo mkswap /swapfile >/dev/null
+    sudo swapon /swapfile
+    grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+    echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-skillradar.conf >/dev/null
+    sudo sysctl -q -p /etc/sysctl.d/99-skillradar.conf
+    echo "Added a 2 GB swap file."
 fi
 
 # Container logs: cap size so a long-running collector cannot fill the disk.

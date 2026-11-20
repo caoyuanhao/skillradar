@@ -8,7 +8,7 @@ Job-market intelligence and interview prep for tech job seekers. SkillRadar cont
 4. **What does a company's OA cover, and how should I practice?** (verified AI-generated problems + sandboxed judge)
 5. **How does a company interview, and how am I doing?** (company-style mock interviews + calibrated evaluation)
 
-> Status: **P2 – skill engine** in progress (extraction, classification and boilerplate filtering done; evaluation set next). P1 ingestion: 1,769 companies across Greenhouse / Lever / Ashby, versioned and streamed to Kafka. See the [design doc](docs/DESIGN.md) for the full plan and milestones.
+> Status: **P3 – trends** done: weekly skill aggregates, co-occurrence, company stacks, REST + GraphQL APIs and a React dashboard; first findings in the [market report](docs/analysis/skill-market-report.md). Growth rankings start once four full weeks of snapshots exist. P2 skill engine: 394 skills, F1 86.9% on a blind held-out set. P1 ingestion: 1,769 companies across Greenhouse / Lever / Ashby. Next: P4 (personal layer). See the [design doc](docs/DESIGN.md) for the full plan and milestones.
 
 ## Architecture
 
@@ -28,7 +28,7 @@ web (React/TS) ──► core-api (Java/Spring Boot) ──► analytics (Python
 | `judge` | Go | 8082 | `/healthz` `/readyz` | Sandboxed code execution |
 | `analytics` | Python 3.12 · FastAPI | 8001 | `/healthz` `/readyz` | Skills, trends, resume, OA practice, agent, MCP |
 | `interview` | Python 3.12 · FastAPI | 8002 | `/healthz` `/readyz` | Mock interviews, evaluation, voice |
-| `web` | TypeScript · React 19 | 5173 (dev) / 3000 (container) | — | UI (currently a system-status page) |
+| `web` | TypeScript · React 19 | 5173 (dev) / 3000 (container) | — | Trends dashboard (skills, co-occurrence, company stacks) and system status |
 
 ## Quick start
 
@@ -87,12 +87,15 @@ CLI: `ingestion migrate`, `ingestion seed data/companies.csv`. Main settings (en
 
 `ingestion extract` (compose service `skill-extractor`) turns every job version into a role profile plus a list of skills:
 
-- **Taxonomy** – [`data/skills/taxonomy.yaml`](data/skills/taxonomy.yaml): ~350 skills in 20 categories with aliases, parents (EKS → Kubernetes) and three kinds of terms: case-insensitive aliases (`k8s`), case-sensitive terms (`React` ≠ "react quickly") and *ambiguous* words (`Go`, `R`, `C`, `Spring`) that only count when another skill is mentioned nearby. Exclusion regexes drop known false positives (`Spring 2027`, `R&D`, `Series C`, salaries in `CAD`). The loader rejects duplicate IDs, unknown parents, parent cycles and terms claimed by two skills.
+- **Taxonomy** – [`data/skills/taxonomy.yaml`](data/skills/taxonomy.yaml): 394 skills in 20 categories with aliases, parents (EKS → Kubernetes) and three kinds of terms: case-insensitive aliases (`k8s`), case-sensitive terms (`React` ≠ "react quickly") and *ambiguous* words (`Go`, `R`, `C`, `Spring`) that only count when another skill is mentioned nearby. Exclusion regexes drop known false positives (`Spring 2027`, `R&D`, `Series C`, salaries in `CAD`). The loader rejects duplicate IDs, unknown parents, parent cycles and terms claimed by two skills.
 - **Matching** – a hand-written Aho-Corasick automaton (`internal/ahocorasick`) compiled to a dense DFA: one table lookup per byte, ~245 MB/s; verified against brute force on 2,000 random cases. Word boundaries, plurals (`LLMs`) and leftmost-longest selection (`React Native` beats `React`, `C++` beats `C`) are applied on top.
 - **Requirement level** – headings ("Requirements", "Nice to have", "What you'll do", "Benefits", ...; patterns mined from the most frequent heading lines in the corpus) split each posting into sections, so every skill is `required`, `preferred` or only `mentioned`; "... is a plus" downgrades a requirement line. The smallest "N+ years" in requirement lines is recorded.
 - **Company boilerplate** – a line found in ≥30% of a company's distinct postings is boilerplate; skills there (in intro/"about" sections only) are ignored. On the first run this removed 37.7k mentions, e.g. "computer vision" in every Anduril posting, while Python's share moved by 0.1 pt.
 - **Role classification** – title rules (`internal/classify`) give a level (intern, new_grad, mid, senior, staff_plus, manager) and a family (software, ml_ai, data, infra_devops, security, qa, hardware, research, product, design, sales_marketing, business_ops); each result records the rule that fired.
-- **Versioned results** – each extraction stores the taxonomy version (file hash). Editing the taxonomy makes every version stale and the service re-extracts automatically (89.8k versions in ~1.5 min); new versions are picked up from `jobs.changed`, with an hourly backfill as a safety net.
+- **Paraphrase patterns** – broad concepts that postings paraphrase ("designing scalable distributed systems" → System Design) carry single-line regex patterns, each checked on 20,000 random postings with `cmd/probe` before it is added.
+- **Versioned results** – each extraction stores a version hash of the taxonomy file plus an engine revision. Editing either makes every version stale and the service re-extracts automatically (~103k versions in about 3.5 min); new versions are picked up from `jobs.changed`, with an hourly backfill as a safety net.
+- **Evaluation** – a 50-posting tuning set and a 30-posting held-out set, each labeled blind by two annotators and adjudicated (the held-out set without the extractor's output). Held-out: precision 95.8%, recall 79.5%, F1 86.9%. Details, error analysis and the rounds of fixes: [skill-extraction-eval.md](docs/eval/skill-extraction-eval.md).
+- **LLM-assisted discovery** – Claude Opus 5.5 reads a sample of postings (2,000 via the Batches API, $18.55) and proposes terms the taxonomy misses; every addition is reviewed by hand and probed on the corpus ([pilot and expansion](docs/eval/llm-skill-discovery-pilot.md)). An LLM pass for broad concepts was tested and rejected: it raised recall but lowered F1 ([negative result](docs/eval/llm-broad-concepts-pilot.md)).
 
 `go run ./cmd/skillreport` (in `ingestion/`) prints distributions, top skills and frequent uncovered tech-looking terms — the loop used to grow the taxonomy.
 
@@ -101,6 +104,22 @@ CLI: `ingestion migrate`, `ingestion seed data/companies.csv`. Main settings (en
 | `GET /v1/skills/top?family=software&level=intern&category=&min_requirement=required&limit=` | Most requested skills over open postings |
 | `GET /v1/jobs/{id}/skills` | Level, family, min years and skills of a job's current version |
 | `GET :8083/v1/extract/status` | Taxonomy version and number of stale versions |
+
+## Trends (P3)
+
+`analytics.trends.build` (compose service `trends-builder`, every 6 hours) turns extractions into trend tables (migration `00004_trends.sql`):
+
+- **Counting unit** – a *role* = company + normalized title, so a posting repeated across locations counts once; its skills are the union over the postings at the strongest requirement level.
+- **Weekly snapshots** – per ISO week, family × level, for roles *open* during the week and roles *first seen* that week: share of roles, required share, companies.
+- **Co-occurrence** – skill pairs over open tech roles with lift, PMI and conditional probabilities.
+- **Company stacks** and a **published-month cross-section**, labeled as survivorship-biased (closed postings before tracking are missing).
+- **Growth** ranks skills by the OLS slope of weekly share and refuses to rank until 4 full weeks exist.
+
+APIs: analytics `GET /v1/trends/{meta,skills,skills/{id},growth,network,companies,companies/{id}}`; core-api exposes the same as **GraphQL** (`/graphql`, GraphiQL at `/graphiql`) with Redis caching of analytics responses (2.0 s → 0.26 s on a repeated query). The **dashboard** (`web`, React + TanStack Query + Recharts + d3-force) has a skills ranking with family / level / cohort filters, a skill page (weekly series, breakdowns, companions, hiring companies), a co-occurrence network and company stacks.
+
+First findings: [What the tech job market asks for (Nov 2026)](docs/analysis/skill-market-report.md).
+
+**Always-on collection.** [`deploy/server`](deploy/server/README.md) runs the collector on a small VM (profiles for an Azure 2 GB VM and Oracle Cloud's Always Free ARM tier; every port bound to localhost, daily backups, one-command migration of the local database). For now collection runs on a laptop and pauses while it sleeps.
 
 ## Backups
 
@@ -128,7 +147,7 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus a Docker image build 
 ## Repository layout
 
 ```
-docs/            design doc, ADRs, evaluation reports
+docs/            design doc, ADRs, evaluation reports, market analysis
 ingestion/       Go – connectors, sync, versioning, skill matching
 judge/           Go – sandboxed judge
 core-api/        Java – Spring Boot API
@@ -137,6 +156,7 @@ interview/       Python – mock interviews, evaluation, voice
 web/             React + TypeScript
 data/            seed data (skill taxonomy, company list, labeled sets)
 deploy/compose/  local stack
+deploy/server/   always-on collector on a small VM
 .github/         CI
 ```
 

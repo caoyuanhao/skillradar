@@ -26,7 +26,7 @@ const LIMITS = [
 ] as const
 
 function GrowthCard({ family, level }: { family: Family; level: Level }) {
-  const growth = useGrowth(family, level)
+  const growth = useGrowth(family, level, { limit: 6, minRoles: 100 })
   if (growth.isPending || growth.isError) return null
   const g = growth.data
   if (g.status !== 'ok') {
@@ -41,17 +41,23 @@ function GrowthCard({ family, level }: { family: Family; level: Level }) {
     )
   }
   return (
-    <Card title="Fastest-growing skills" subtitle="Slope of weekly share over the last full weeks">
+    <Card
+      title="Fastest-growing skills"
+      subtitle={`Change in weekly share over ${g.weeks?.length ?? 0} full weeks${g.method === 'family_mix_adjusted' ? ', family-mix adjusted' : ''}`}
+    >
       <ol className="compact-list">
         {g.skills.map((s) => (
           <li key={s.id}>
             <Link to={`/skills/${s.id}`}>{s.name}</Link>{' '}
             <span className="muted">
-              {pct(s.firstShare)} → {pct(s.lastShare)} ({pp(s.slope)}/week)
+              {pct(s.firstShare)} → {pct(s.lastShare)} ({pp(s.change, 2)})
             </span>
           </li>
         ))}
       </ol>
+      <p className="small">
+        <Link to={`/growth?family=${family}&level=${level}`}>Rising and falling skills →</Link>
+      </p>
     </Card>
   )
 }

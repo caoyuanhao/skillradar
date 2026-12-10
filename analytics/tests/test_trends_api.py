@@ -53,11 +53,14 @@ class FakeRepo:
     async def posting_age(self, skill_id, family, recent_from):
         return {"recent_roles": 30, "recent_total": 60, "older_roles": 10, "older_total": 40}
 
-    async def growth(self, weeks, family, level, min_roles, limit):
+    async def growth(
+        self, weeks, family, level, min_roles, limit, direction="up", mix_families=None
+    ):
         self.growth_calls.append(weeks)
+        self.growth_args = {"direction": direction, "mix": mix_families, "family": family}
         return [{"id": "rust", "name": "Rust", "category": "language", "slope": 0.0123456,
                  "r2": 0.9, "first_share": 0.04, "last_share": 0.08, "last_roles": 8,
-                 "weeks": len(weeks)}]  # fmt: skip
+                 "points": [0.04, 0.05, 0.07, 0.08], "weeks": len(weeks)}]  # fmt: skip
 
     async def companies(self, q, week, limit):
         return []
@@ -151,3 +154,21 @@ def test_network_endpoint():
     body = client(NetRepo(2)).get("/v1/trends/network?nodes=10").json()
     assert body["nodes"][0]["share"] == 0.1235
     assert body["edges"][0]["lift"] == 1.2346
+
+
+def test_growth_tech_is_mix_adjusted_by_default():
+    repo = FakeRepo(10)
+    body = client(repo).get("/v1/trends/growth?weeks=8").json()
+    assert body["method"] == "family_mix_adjusted"
+    assert "software" in repo.growth_args["mix"] and "tech" not in repo.growth_args["mix"]
+    # fitted change over the window = slope * (weeks - 1)
+    assert body["skills"][0]["change"] == round(0.0123456 * 7, 4)
+
+
+def test_growth_raw_and_single_family_are_not_adjusted():
+    repo = FakeRepo(10)
+    assert client(repo).get("/v1/trends/growth?adjust=false").json()["method"] == "raw"
+    assert repo.growth_args["mix"] is None
+    body = client(repo).get("/v1/trends/growth?family=software&direction=down").json()
+    assert body["method"] == "raw" and body["direction"] == "down"
+    assert repo.growth_args["direction"] == "down"

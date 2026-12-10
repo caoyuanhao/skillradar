@@ -8,6 +8,7 @@ import org.springframework.stereotype.Controller;
 
 import com.skillradar.core.trends.TrendEnums.Cohort;
 import com.skillradar.core.trends.TrendEnums.Family;
+import com.skillradar.core.trends.TrendEnums.GrowthDirection;
 import com.skillradar.core.trends.TrendEnums.Level;
 import com.skillradar.core.trends.TrendModels.CompanyHit;
 import com.skillradar.core.trends.TrendModels.CompanyStack;
@@ -56,8 +57,11 @@ public class TrendsGraphQlController {
             @Argument Level level,
             @Argument int weeks,
             @Argument int minRoles,
-            @Argument int limit) {
-        return trends.growth(family, level, Math.clamp(weeks, 4, 26), Math.max(minRoles, 1), clamp(limit));
+            @Argument int limit,
+            @Argument GrowthDirection direction,
+            @Argument boolean adjusted) {
+        return trends.growth(
+                family, level, Math.clamp(weeks, 4, 26), Math.max(minRoles, 1), clamp(limit), direction, adjusted);
     }
 
     @QueryMapping

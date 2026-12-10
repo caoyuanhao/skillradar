@@ -12,6 +12,8 @@ describe('format', () => {
     expect(pp(-0.0011)).toBe('−0.1 pp')
     expect(pp(0.00001)).toBe('0.0 pp')
     expect(pp(-0.00001)).toBe('0.0 pp')
+    expect(pp(0.0037, 2)).toBe('+0.37 pp')
+    expect(pp(-0.00001, 2)).toBe('0.00 pp')
   })
 
   it('groups thousands', () => {

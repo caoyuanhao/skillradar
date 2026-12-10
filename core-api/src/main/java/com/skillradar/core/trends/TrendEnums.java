@@ -24,6 +24,14 @@ public final class TrendEnums {
         }
     }
 
+    public enum GrowthDirection {
+        UP, DOWN;
+
+        public String api() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
     public enum Cohort {
         OPEN, NEW;
 

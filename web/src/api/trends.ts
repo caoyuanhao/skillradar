@@ -131,12 +131,30 @@ export interface SkillTrend {
   } | null
 }
 
+export interface GrowthSkill {
+  id: string
+  name: string
+  category: string
+  slope: number
+  change: number
+  r2: number | null
+  firstShare: number
+  lastShare: number
+  lastRoles: number
+  points: number[]
+}
+
 export interface GrowthResult {
   status: string
   fullWeeks: number | null
   needed: number | null
-  skills: { id: string; name: string; slope: number; firstShare: number; lastShare: number }[]
+  weeks: string[] | null
+  direction: string | null
+  method: string | null
+  skills: GrowthSkill[]
 }
+
+export type GrowthDirection = 'UP' | 'DOWN'
 
 export interface SkillNetwork {
   week: string
@@ -227,17 +245,33 @@ export function useSkill(id: string, family: Family, level: Level) {
   })
 }
 
-export function useGrowth(family: Family, level: Level) {
-  return useQuery({
-    queryKey: ['growth', family, level],
+export function useGrowth(
+  family: Family,
+  level: Level,
+  opts: { direction?: GrowthDirection; adjusted?: boolean; limit?: number; minRoles?: number } = {},
+) {
+  const v = {
+    family,
+    level,
+    direction: opts.direction ?? 'UP',
+    adjusted: opts.adjusted ?? true,
+    limit: opts.limit ?? 10,
+    minRoles: opts.minRoles ?? 30,
+  }
+  return useQuery<GrowthResult>({
+    queryKey: ['growth', v],
     staleTime: STALE,
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       gql<{ skillGrowth: GrowthResult }>(
-        `query($family: Family, $level: Level) {
-           skillGrowth(family: $family, level: $level, limit: 10) {
-             status fullWeeks needed skills { id name slope firstShare lastShare }
+        `query($family: Family, $level: Level, $direction: GrowthDirection, $adjusted: Boolean,
+               $limit: Int, $minRoles: Int) {
+           skillGrowth(family: $family, level: $level, direction: $direction, adjusted: $adjusted,
+                       limit: $limit, minRoles: $minRoles) {
+             status fullWeeks needed weeks direction method
+             skills { id name category slope change r2 firstShare lastShare lastRoles points }
            } }`,
-        { family, level },
+        v,
         signal,
       ).then((d) => d.skillGrowth),
   })

@@ -597,3 +597,12 @@ input[type='search'] {
   margin-left: 0;
   line-height: 1.2;
 }
+
+.sparkline {
+  display: block;
+  overflow: visible;
+}
+
+.growth-table td {
+  vertical-align: middle;
+}

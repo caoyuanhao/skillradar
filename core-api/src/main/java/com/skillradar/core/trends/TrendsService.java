@@ -8,6 +8,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import com.skillradar.core.trends.TrendEnums.Cohort;
 import com.skillradar.core.trends.TrendEnums.Family;
+import com.skillradar.core.trends.TrendEnums.GrowthDirection;
 import com.skillradar.core.trends.TrendEnums.Level;
 import com.skillradar.core.trends.TrendModels.CompanyHit;
 import com.skillradar.core.trends.TrendModels.CompanyStack;
@@ -73,13 +74,16 @@ public class TrendsService {
         return optional(uri, SkillTrend.class);
     }
 
-    public GrowthResult growth(Family family, Level level, int weeks, int minRoles, int limit) {
+    public GrowthResult growth(
+            Family family, Level level, int weeks, int minRoles, int limit, GrowthDirection direction, boolean adjusted) {
         var uri = UriComponentsBuilder.fromPath(BASE + "/growth")
                 .queryParam("family", family.api())
                 .queryParam("level", level.api())
                 .queryParam("weeks", weeks)
                 .queryParam("min_roles", minRoles)
                 .queryParam("limit", limit)
+                .queryParam("direction", direction.api())
+                .queryParam("adjust", adjusted)
                 .encode()
                 .build()
                 .toUriString();

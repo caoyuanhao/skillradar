@@ -123,6 +123,21 @@ class TrendsGraphQlControllerTest {
     }
 
     @Test
+    void growthDefaultsToUpAndAdjusted() {
+        given(trends.growth(any(), any(), anyInt(), anyInt(), anyInt(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .willReturn(new TrendModels.GrowthResult("ok", null, null, List.of("2026-11-09"), "up", "family_mix_adjusted",
+                        List.of(new TrendModels.GrowthSkill("ai-agents", "AI Agents", "genai", 0.0011, 0.0033, 0.95,
+                                0.1254, 0.1285, 5072, 4, List.of(0.1254, 0.1262, 0.1275, 0.1285)))));
+
+        graphQl.document("{ skillGrowth { method skills { id change points } } }")
+                .execute()
+                .path("skillGrowth.method").entity(String.class).isEqualTo("family_mix_adjusted")
+                .path("skillGrowth.skills[0].points").entityList(Double.class).hasSize(4);
+
+        verify(trends).growth(Family.TECH, Level.ALL, 8, 30, 30, TrendEnums.GrowthDirection.UP, true);
+    }
+
+    @Test
     void blankCompanyQueryReturnsNothing() {
         graphQl.document("{ companies(query: \"   \") { id } }")
                 .execute()

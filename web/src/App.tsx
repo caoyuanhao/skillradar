@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Suspense, lazy } from 'react'
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router'
 import { CompaniesPage, CompanyPage } from './pages/CompaniesPage'
+import GrowthPage from './pages/GrowthPage'
 import SkillsPage from './pages/SkillsPage'
 import StatusPage from './pages/StatusPage'
 
@@ -15,6 +16,7 @@ const queryClient = new QueryClient({
 
 const NAV = [
   ['/', 'Skills'],
+  ['/growth', 'Growth'],
   ['/network', 'Co-occurrence'],
   ['/companies', 'Companies'],
   ['/status', 'System'],
@@ -37,6 +39,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<SkillsPage />} />
             <Route path="/skills/:id" element={<SkillPage />} />
+            <Route path="/growth" element={<GrowthPage />} />
             <Route path="/network" element={<NetworkPage />} />
             <Route path="/companies" element={<CompaniesPage />} />
             <Route path="/companies/:id" element={<CompanyPage />} />

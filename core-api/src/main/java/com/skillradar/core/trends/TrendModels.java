@@ -74,14 +74,22 @@ public final class TrendModels {
             String name,
             String category,
             double slope,
+            double change,
             Double r2,
             double firstShare,
             double lastShare,
             int lastRoles,
-            int weeks) {}
+            int weeks,
+            List<Double> points) {}
 
     public record GrowthResult(
-            String status, Integer fullWeeks, Integer needed, List<String> weeks, List<GrowthSkill> skills) {}
+            String status,
+            Integer fullWeeks,
+            Integer needed,
+            List<String> weeks,
+            String direction,
+            String method,
+            List<GrowthSkill> skills) {}
 
     public record CompanyHit(long id, String name, int skills, int topSkillRoles) {}
 

@@ -22,6 +22,17 @@ FAMILIES = (
     "research", "product", "design", "business_ops", "sales_marketing", "other",
 )  # fmt: skip
 LEVELS = ("all", "intern", "new_grad", "mid", "senior", "staff_plus", "manager")
+# The families the 'tech' slice is made of (used for family-mix adjustment).
+TECH_FAMILIES = (
+    "software",
+    "ml_ai",
+    "data",
+    "infra_devops",
+    "security",
+    "qa",
+    "hardware",
+    "research",
+)
 
 Family = Annotated[Literal[FAMILIES], Query()]  # type: ignore[valid-type]
 Level = Annotated[Literal[LEVELS], Query()]  # type: ignore[valid-type]
@@ -33,7 +44,9 @@ NOTES = [
     "tech companies that hire interns and new grads. Large employers on other ATSs are "
     "not included.",
     "Weekly snapshots start with the week tracking began; growth needs "
-    f"{MIN_GROWTH_WEEKS} full weeks.",
+    f"{MIN_GROWTH_WEEKS} full weeks. For all tech roles, growth is family-mix adjusted "
+    "by default, so a shift in which families are hiring does not read as a change in "
+    "skill demand.",
     "The posting-age profile compares recently published roles with long-open ones. "
     "Roles that closed before tracking began are missing, so it is not a trend over time.",
 ]
@@ -183,7 +196,12 @@ async def growth(
     weeks: Annotated[int, Query(ge=MIN_GROWTH_WEEKS, le=26)] = 8,
     min_roles: Annotated[int, Query(ge=1)] = 30,
     limit: Annotated[int, Query(ge=1, le=200)] = 30,
+    direction: Literal["up", "down"] = "up",
+    adjust: bool = True,
 ) -> dict[str, Any]:
+    """Skills ranked by the slope of their weekly share. For family=tech the
+    share is family-mix standardized by default (adjust=true), so a change in
+    which families are hiring is not read as a change in skill demand."""
     known = [w["week"] for w in await repo.weeks()]
     full = full_weeks(known, datetime.now(UTC).date())
     window = full[-weeks:]
@@ -194,13 +212,22 @@ async def growth(
             "needed": MIN_GROWTH_WEEKS,
             "skills": [],
         }
-    rows = await repo.growth(window, family, level, min_roles, limit)
+    mix = list(TECH_FAMILIES) if family == "tech" and adjust else None
+    rows = await repo.growth(
+        window, family, level, min_roles, limit, direction=direction, mix_families=mix
+    )
+    for r in rows:
+        # fitted change over the whole window, in share units
+        r["change"] = float(r["slope"]) * (len(window) - 1)
+        r["points"] = [round(float(p), 4) for p in r.get("points") or []]
     return {
         "status": "ok",
         "weeks": window,
         "family": family,
         "level": level,
-        "skills": _round(rows, "slope", "r2", "first_share", "last_share"),
+        "direction": direction,
+        "method": "family_mix_adjusted" if mix else "raw",
+        "skills": _round(rows, "slope", "r2", "first_share", "last_share", "change"),
     }
 
 

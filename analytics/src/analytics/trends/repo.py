@@ -30,7 +30,14 @@ class TrendRepo(Protocol):
         self, skill_id: str, family: str, recent_from: date
     ) -> dict[str, Any] | None: ...
     async def growth(
-        self, weeks: list[date], family: str, level: str, min_roles: int, limit: int
+        self,
+        weeks: list[date],
+        family: str,
+        level: str,
+        min_roles: int,
+        limit: int,
+        direction: str = "up",
+        mix_families: list[str] | None = None,
     ) -> list[dict[str, Any]]: ...
     async def companies(self, q: str, week: date, limit: int) -> list[dict[str, Any]]: ...
     async def company_stack(
@@ -178,32 +185,81 @@ class PgTrendRepo:
             locals(),
         )
 
-    async def growth(self, weeks, family, level, min_roles, limit):
-        # OLS slope of the weekly share (per week) over the given full weeks.
+    async def growth(
+        self, weeks, family, level, min_roles, limit, direction="up", mix_families=None
+    ):
+        """OLS slope of a skill's weekly share over the given full weeks.
+
+        With mix_families (for family='tech'), the weekly share is
+        family-mix standardized: each family's own share, weighted by that
+        family's average weight over the window, so a shift in which
+        families are hiring does not read as a change in skill demand.
+        A week where the skill is absent counts as share 0.
+        """
+        params = {
+            "weeks": weeks,
+            "first": weeks[0],
+            "family": family,
+            "level": level,
+            "families": mix_families or [],
+            "min_roles": min_roles,
+            "limit": limit,
+        }
+        if mix_families:
+            series = """
+                tot AS (
+                    SELECT t.week, t.family, t.roles::float8 AS roles FROM skills.weekly_totals t
+                    WHERE t.cohort = 'open' AND t.level = %(level)s
+                      AND t.week = ANY (%(weeks)s) AND t.family = ANY (%(families)s)),
+                wt AS (
+                    SELECT family, avg(frac) AS w
+                    FROM (SELECT family, roles / sum(roles) OVER (PARTITION BY week) AS frac
+                          FROM tot) f
+                    GROUP BY family),
+                cand AS (
+                    SELECT DISTINCT skill_id FROM skills.skill_weekly_stats
+                    WHERE cohort = 'open' AND level = %(level)s
+                      AND week = ANY (%(weeks)s) AND family = ANY (%(families)s)),
+                series AS (
+                    SELECT c.skill_id, wk.week,
+                           sum(wt.w * coalesce(st.share, 0)) AS share,
+                           sum(coalesce(st.roles, 0))        AS roles
+                    FROM cand c CROSS JOIN wk CROSS JOIN wt
+                    LEFT JOIN skills.skill_weekly_stats st
+                      ON st.skill_id = c.skill_id AND st.week = wk.week AND st.family = wt.family
+                     AND st.level = %(level)s AND st.cohort = 'open'
+                    GROUP BY c.skill_id, wk.week)"""
+        else:
+            series = """
+                cand AS (
+                    SELECT DISTINCT skill_id FROM skills.skill_weekly_stats
+                    WHERE cohort = 'open' AND family = %(family)s AND level = %(level)s
+                      AND week = ANY (%(weeks)s)),
+                series AS (
+                    SELECT c.skill_id, wk.week,
+                           coalesce(st.share, 0) AS share, coalesce(st.roles, 0) AS roles
+                    FROM cand c CROSS JOIN wk
+                    LEFT JOIN skills.skill_weekly_stats st
+                      ON st.skill_id = c.skill_id AND st.week = wk.week AND st.family = %(family)s
+                     AND st.level = %(level)s AND st.cohort = 'open')"""
+        order = "ASC" if direction == "down" else "DESC"
+        x = "(x.week - %(first)s) / 7.0"
         return await self._all(
-            """SELECT s.id, s.name, s.category,
-                      regr_slope(w.share, (w.week - %(first)s) / 7.0) AS slope,
-                      regr_r2(w.share, (w.week - %(first)s) / 7.0)    AS r2,
-                      (array_agg(w.share ORDER BY w.week))[1]          AS first_share,
-                      (array_agg(w.share ORDER BY w.week DESC))[1]     AS last_share,
-                      (array_agg(w.roles ORDER BY w.week DESC))[1]     AS last_roles,
-                      count(*) AS weeks
-               FROM skills.skill_weekly_stats w
-               JOIN skills.skills s ON s.id = w.skill_id
-               WHERE w.cohort = 'open' AND w.family = %(family)s AND w.level = %(level)s
-                 AND w.week = ANY (%(weeks)s)
-               GROUP BY s.id, s.name, s.category
-               HAVING count(*) = %(n)s AND min(w.roles) >= %(min_roles)s
-               ORDER BY slope DESC LIMIT %(limit)s""",
-            {
-                "weeks": weeks,
-                "first": weeks[0],
-                "n": len(weeks),
-                "family": family,
-                "level": level,
-                "min_roles": min_roles,
-                "limit": limit,
-            },
+            f"""WITH wk AS (SELECT unnest(%(weeks)s::date[]) AS week),
+                {series}
+                SELECT s.id, s.name, s.category,
+                       regr_slope(x.share, {x})                     AS slope,
+                       regr_r2(x.share, {x})                        AS r2,
+                       (array_agg(x.share ORDER BY x.week))[1]      AS first_share,
+                       (array_agg(x.share ORDER BY x.week DESC))[1] AS last_share,
+                       (array_agg(x.roles ORDER BY x.week DESC))[1] AS last_roles,
+                       array_agg(x.share ORDER BY x.week)           AS points,
+                       count(*) AS weeks
+                FROM series x JOIN skills.skills s ON s.id = x.skill_id
+                GROUP BY s.id, s.name, s.category
+                HAVING min(x.roles) >= %(min_roles)s AND regr_slope(x.share, {x}) IS NOT NULL
+                ORDER BY slope {order}, s.id LIMIT %(limit)s""",
+            params,
         )
 
     async def companies(self, q, week, limit):

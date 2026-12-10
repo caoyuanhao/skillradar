@@ -80,12 +80,12 @@ class TrendsServiceTest {
 
     @Test
     void growthInsufficientHistory() {
-        server.expect(requestTo(BASE + "/growth?family=tech&level=all&weeks=8&min_roles=30&limit=30"))
+        server.expect(requestTo(BASE + "/growth?family=tech&level=all&weeks=8&min_roles=30&limit=30&direction=down&adjust=true"))
                 .andRespond(withSuccess("""
                         {"status": "insufficient_history", "full_weeks": 1, "needed": 4, "skills": []}
                         """, MediaType.APPLICATION_JSON));
 
-        var g = trends.growth(Family.TECH, Level.ALL, 8, 30, 30);
+        var g = trends.growth(Family.TECH, Level.ALL, 8, 30, 30, TrendEnums.GrowthDirection.DOWN, true);
 
         assertThat(g.status()).isEqualTo("insufficient_history");
         assertThat(g.fullWeeks()).isEqualTo(1);

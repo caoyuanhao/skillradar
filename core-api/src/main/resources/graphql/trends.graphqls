@@ -20,13 +20,15 @@ type Query {
     "One skill: weekly series, breakdowns, related skills, hiring companies. Null if unknown."
     skill(id: ID!, family: Family = TECH, level: Level = ALL): SkillTrend
 
-    "Skills ranked by the slope of their weekly share. Needs 4 full weeks of history."
+    "Skills ranked by the slope of their weekly share (UP: fastest rising, DOWN: fastest falling). Needs 4 full weeks of history. For TECH the share is family-mix adjusted unless adjusted is false."
     skillGrowth(
         family: Family = TECH
         level: Level = ALL
         weeks: Int = 8
         minRoles: Int = 30
         limit: Int = 30
+        direction: GrowthDirection = UP
+        adjusted: Boolean = true
     ): GrowthResult!
 
     "Companies with open tech roles whose name contains the query."
@@ -189,12 +191,20 @@ type PostingAge {
     longOpenRoles: Int!
 }
 
+enum GrowthDirection {
+    UP
+    DOWN
+}
+
 type GrowthResult {
     "ok, or insufficient_history while fewer than the needed full weeks exist."
     status: String!
     fullWeeks: Int
     needed: Int
     weeks: [String!]
+    direction: String
+    "family_mix_adjusted (TECH, the default) or raw."
+    method: String
     skills: [GrowthSkill!]!
 }
 
@@ -204,11 +214,15 @@ type GrowthSkill {
     category: String!
     "Change in share per week (OLS slope)."
     slope: Float!
+    "Fitted change in share over the whole window (slope x (weeks - 1))."
+    change: Float!
     r2: Float
     firstShare: Float!
     lastShare: Float!
     lastRoles: Int!
     weeks: Int!
+    "Weekly share, oldest first, aligned with GrowthResult.weeks."
+    points: [Float!]!
 }
 
 type CompanyHit {

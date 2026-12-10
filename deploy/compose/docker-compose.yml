@@ -112,6 +112,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-skillradar}
       SPRING_DATA_REDIS_HOST: redis
       ANALYTICS_URL: http://analytics:8000
+      # Base64 HMAC key for access tokens; unset = random per start (dev).
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
     ports: ["${CORE_API_PORT:-8080}:8080"]
     depends_on:

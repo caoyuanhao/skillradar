@@ -23,6 +23,12 @@ spring:
   graphql:
     graphiql:
       enabled: ${GRAPHIQL_ENABLED:true}
+  flyway:
+    # core-api owns the "core" schema; ingestion migrates its own schemas.
+    schemas: core
+    default-schema: core
+    create-schemas: true
+    table: flyway_schema_history
   http:
     clients:
       connect-timeout: 2s
@@ -50,3 +56,14 @@ skillradar:
   version: ${APP_VERSION:dev}
   analytics:
     url: ${ANALYTICS_URL:http://localhost:8001}
+  auth:
+    # Base64 HMAC key (>= 32 bytes). Empty: a random key per start (dev only;
+    # every restart signs everyone out).
+    jwt-secret: ${AUTH_JWT_SECRET:}
+    issuer: skillradar
+    access-ttl: 15m
+    refresh-ttl: 30d
+    # Send the refresh cookie only over HTTPS. Off for local http://localhost.
+    cookie-secure: ${AUTH_COOKIE_SECURE:false}
+    login-attempts: 10
+    login-window: 15m

@@ -1,53 +1,94 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Suspense, lazy } from 'react'
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router'
+import { AuthProvider, RequireAuth, useAuth } from './auth/AuthContext'
+import { NotificationBell } from './components/NotificationBell'
+import AuthPage from './pages/AuthPage'
 import { CompaniesPage, CompanyPage } from './pages/CompaniesPage'
 import GrowthPage from './pages/GrowthPage'
 import SkillsPage from './pages/SkillsPage'
 import StatusPage from './pages/StatusPage'
 
-// Chart-heavy pages load on demand (Recharts, d3-force).
+// Chart-heavy pages load on demand (Recharts, d3-force); so do the personal pages.
 const SkillPage = lazy(() => import('./pages/SkillPage'))
 const NetworkPage = lazy(() => import('./pages/NetworkPage'))
+const ProfilePage = lazy(() => import('./pages/ProfilePage'))
+const PrioritiesPage = lazy(() => import('./pages/PrioritiesPage'))
+const BoardPage = lazy(() => import('./pages/BoardPage'))
+const WatchlistPage = lazy(() => import('./pages/WatchlistPage'))
+const DiffPage = lazy(() => import('./pages/DiffPage'))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 })
 
-const NAV = [
+const MARKET = [
   ['/', 'Skills'],
   ['/growth', 'Growth'],
   ['/network', 'Co-occurrence'],
   ['/companies', 'Companies'],
-  ['/status', 'System'],
 ] as const
+
+const MINE = [
+  ['/me', 'My skills'],
+  ['/me/priorities', 'Learn next'],
+  ['/board', 'Applications'],
+  ['/watchlist', 'Watchlist'],
+] as const
+
+function Nav() {
+  const { status } = useAuth()
+  return (
+    <nav className="topnav" aria-label="Main">
+      <span className="brand">SkillRadar</span>
+      {MARKET.map(([to, label]) => (
+        <NavLink key={to} to={to} end={to === '/'}>
+          {label}
+        </NavLink>
+      ))}
+      <span className="grow" />
+      {status === 'signed-in' &&
+        MINE.map(([to, label]) => (
+          <NavLink key={to} to={to} end>
+            {label}
+          </NavLink>
+        ))}
+      {status === 'signed-in' && <NotificationBell />}
+      {status === 'signed-out' && <NavLink to="/login">Sign in</NavLink>}
+    </nav>
+  )
+}
+
+const mine = (el: React.ReactNode) => <RequireAuth>{el}</RequireAuth>
 
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <nav className="topnav" aria-label="Main">
-          <span className="brand">SkillRadar</span>
-          {NAV.map(([to, label]) => (
-            <NavLink key={to} to={to} end={to === '/'}>
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-        <main className="page">
-          <Suspense fallback={<p className="muted">Loading…</p>}>
-          <Routes>
-            <Route path="/" element={<SkillsPage />} />
-            <Route path="/skills/:id" element={<SkillPage />} />
-            <Route path="/growth" element={<GrowthPage />} />
-            <Route path="/network" element={<NetworkPage />} />
-            <Route path="/companies" element={<CompaniesPage />} />
-            <Route path="/companies/:id" element={<CompanyPage />} />
-            <Route path="/status" element={<StatusPage />} />
-            <Route path="*" element={<p className="muted">Page not found.</p>} />
-          </Routes>
-          </Suspense>
-        </main>
+        <AuthProvider>
+          <Nav />
+          <main className="page">
+            <Suspense fallback={<p className="muted">Loading…</p>}>
+              <Routes>
+                <Route path="/" element={<SkillsPage />} />
+                <Route path="/skills/:id" element={<SkillPage />} />
+                <Route path="/growth" element={<GrowthPage />} />
+                <Route path="/network" element={<NetworkPage />} />
+                <Route path="/companies" element={<CompaniesPage />} />
+                <Route path="/companies/:id" element={<CompanyPage />} />
+                <Route path="/status" element={<StatusPage />} />
+                <Route path="/login" element={<AuthPage mode="login" />} />
+                <Route path="/register" element={<AuthPage mode="register" />} />
+                <Route path="/me" element={mine(<ProfilePage />)} />
+                <Route path="/me/priorities" element={mine(<PrioritiesPage />)} />
+                <Route path="/board" element={mine(<BoardPage />)} />
+                <Route path="/watchlist" element={mine(<WatchlistPage />)} />
+                <Route path="/jobs/:id/diff" element={mine(<DiffPage />)} />
+                <Route path="*" element={<p className="muted">Page not found.</p>} />
+              </Routes>
+            </Suspense>
+          </main>
+        </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>
   )

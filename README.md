@@ -8,7 +8,7 @@ Job-market intelligence and interview prep for tech job seekers. SkillRadar cont
 4. **What does a company's OA cover, and how should I practice?** (verified AI-generated problems + sandboxed judge)
 5. **How does a company interview, and how am I doing?** (company-style mock interviews + calibrated evaluation)
 
-> Status: **P3 – trends** done: weekly skill aggregates, co-occurrence, company stacks, REST + GraphQL APIs and a React dashboard; first findings in the [market report](docs/analysis/skill-market-report.md). Growth rankings start once four full weeks of snapshots exist. P2 skill engine: 394 skills, F1 86.9% on a blind held-out set. P1 ingestion: 1,769 companies across Greenhouse / Lever / Ashby. Next: P4 (personal layer). See the [design doc](docs/DESIGN.md) for the full plan and milestones.
+> Status: **P4 – personal layer** done: accounts, résumé → skill profile, learning priorities for a target role, watchlist, application board with JD snapshots, live change notifications (Kafka → SSE) and JD diffs, data export and account deletion. P3 trends: weekly skill aggregates, family-mix-adjusted growth, co-occurrence, company stacks, REST + GraphQL and a React dashboard; findings in the [market report](docs/analysis/skill-market-report.md). P2 skill engine: 394 skills, F1 86.9% on a blind held-out set. P1 ingestion: 1,769 companies across Greenhouse / Lever / Ashby. Next: P5 (sandboxed judge). See the [design doc](docs/DESIGN.md) for the full plan and milestones.
 
 ## Architecture
 
@@ -28,7 +28,7 @@ web (React/TS) ──► core-api (Java/Spring Boot) ──► analytics (Python
 | `judge` | Go | 8082 | `/healthz` `/readyz` | Sandboxed code execution |
 | `analytics` | Python 3.12 · FastAPI | 8001 | `/healthz` `/readyz` | Skills, trends, resume, OA practice, agent, MCP |
 | `interview` | Python 3.12 · FastAPI | 8002 | `/healthz` `/readyz` | Mock interviews, evaluation, voice |
-| `web` | TypeScript · React 19 | 5173 (dev) / 3000 (container) | — | Trends dashboard (skills, co-occurrence, company stacks) and system status |
+| `web` | TypeScript · React 19 | 5173 (dev) / 3000 (container) | — | Market dashboard (skills, growth, co-occurrence, company stacks) and personal pages (profile, priorities, board, watchlist, notifications) |
 
 ## Quick start
 
@@ -54,7 +54,7 @@ cd web       && npm install && npm run dev      # → http://localhost:5173
 docker compose -f deploy/compose/docker-compose.yml --profile tools up -d
 ```
 
-Copy `.env.example` to `.env` to change ports or credentials; every value has a default.
+Copy `.env.example` to `.env` to change ports or credentials; every value has a default. Set `AUTH_JWT_SECRET` (32+ random bytes) before exposing core-api anywhere but localhost.
 
 > **Windows note:** if `JAVA_HOME` points at an older JDK, Maven will fail with "release version 25 not supported". Point `JAVA_HOME` at JDK 25 for this project.
 
@@ -121,6 +121,26 @@ First findings: [What the tech job market asks for (Nov 2026)](docs/analysis/ski
 
 **Always-on collection.** [`deploy/server`](deploy/server/README.md) runs the collector on a small VM (profiles for an Azure 2 GB VM and Oracle Cloud's Always Free ARM tier; every port bound to localhost, daily backups, one-command migration of the local database). For now collection runs on a laptop and pauses while it sleeps.
 
+## Personal layer (P4)
+
+core-api (Spring Boot, Flyway schema `core`) adds per-user features on top of the market data; the web app has a page for each.
+
+- **Accounts** – bcrypt passwords; 15-minute JWT access tokens held in memory by the browser; an opaque refresh token in an httpOnly, SameSite=Strict cookie that rotates on every use (reusing an old one revokes the whole session family); login rate limit in Redis; errors as RFC 9457 problem details.
+- **Résumé → skill profile** – PDF (≤5 MB) stored in S3-compatible storage, text extracted with PDFBox and matched by the same taxonomy engine as job postings (`POST /v1/extract` on ingestion), so profile and market speak the same vocabulary. Users confirm, remove or add skills; their decisions survive a re-upload.
+- **Learning priorities** – for a target family and level, `demand × growth × adjacency` over skills the user lacks: demand weights required mentions over nice-to-haves, growth is the family-level trend shrunk by its R², adjacency is the strongest P(skill | a skill the user has) from co-occurrence. Each item comes with a one-line explanation.
+- **Watchlist and application board** – watch companies (new postings) or single postings (changes, closing); the board tracks wishlist → applied → OA → interview → offer / closed, and freezes a JD snapshot when an application reaches *applied*.
+- **Notifications** – a Kafka consumer on `jobs.changed` fans events out to everyone watching the posting or its company or tracking an application for it (deduplicated per event), then publishes after commit on Redis pub/sub so every core-api instance can push them over SSE (`/api/v1/notifications/stream`, 25 s heartbeats, streamed through nginx unbuffered).
+- **JD diff** – any two versions of a posting: skill changes (added / removed / requirement level changed) from the extractions, and a line diff of the text with long unchanged runs collapsed.
+- **Your data** – `GET /api/v1/me/export` returns everything stored about the user as JSON; `DELETE /api/v1/me` (password required) removes the account, its rows and its stored résumé files.
+
+| Area | Endpoints (`/api/v1`) |
+|---|---|
+| Auth | `POST auth/{register,login,refresh,logout}` · `GET me` |
+| Profile | `POST/GET resumes` · `GET resumes/{id}/file` · `DELETE resumes/{id}` · `GET me/skills` · `PUT/DELETE me/skills/{skillId}` · `GET skills` · `GET/PUT me/preferences` · `GET me/priorities` |
+| Tracking | `GET jobs` · `GET companies` · `GET/POST watchlist` · `DELETE watchlist/{id}` · `GET/POST applications` · `GET/PATCH/DELETE applications/{id}` · `GET jobs/{id}/versions` · `GET jobs/{id}/diff?from=&to=` |
+| Notifications | `GET notifications` · `GET notifications/unread-count` · `POST notifications/read` · `GET notifications/stream` (SSE) |
+| Account | `GET me/export` · `DELETE me` |
+
 ## Backups
 
 The database is the only state that cannot be rebuilt (job version history accumulates over time). Scripts in [`scripts/`](scripts/):
@@ -138,7 +158,7 @@ First run (2026-11-10): 1.17 GB database → 142 MB dump in 106 s; restore drill
 | Service | Command |
 |---|---|
 | Go services | `go vet ./... && go test ./...` (in `ingestion/` or `judge/`). Store integration tests need `TEST_DATABASE_URL=postgres://skillradar:skillradar@localhost:5432/skillradar_test?sslmode=disable` (the name must end in `_test`; created by `deploy/compose/initdb`) |
-| core-api | `./mvnw verify` |
+| core-api | `./mvnw verify` (49 tests; integration tests start Postgres, Redis, SeaweedFS and Redpanda with Testcontainers, so Docker must be running) |
 | Python services | `uv run ruff check . && uv run pytest` |
 | web | `npm run lint && npm test && npm run build` |
 

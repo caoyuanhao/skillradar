@@ -202,6 +202,24 @@ type Connector interface {
 - **通知**：Kafka 事件 → 通知服务 → SSE 推送 + 站内信；可扩展邮件。JD diff 视图。
 - **匹配推荐**（轻量）：简历向量 × JD 向量召回 + 技能重合度 + 意向过滤重排序。
 
+**实现情况（P4，2026-12）**——与上面的初始方案相比有以下取舍：
+
+- **认证**：access token 15 分钟、只存在浏览器内存；refresh token 为不透明随机串，存 httpOnly + SameSite=Strict cookie（路径限定 `/api/v1/auth`），每次使用即轮换，旧 token 被重放则吊销整个 token 家族；邮箱不存在时也比对一次假哈希，避免时序泄露账号是否存在；登录失败限流放在 Redis（Redis 不可用时放行）。OAuth 未做。
+- **简历**：没有用 LLM 结构化，而是 PDFBox 抽文本后调用 ingestion 的 `POST /v1/extract`，与 JD 用同一套技能本体和抽取引擎——用户画像与市场数据口径一致、零 LLM 成本、可离线评估。用户的确认 / 删除 / 手动添加记录在 `user_skills.state` 与 `source`，重新上传简历不会覆盖。项目 / 经历结构化留到模拟面试（P8）需要时再做。
+- **学习优先级**：实际公式为
+  ```
+  score = demand × growth_factor × adjacency_factor
+  demand          = share × (0.5 + 0.5 × required_share)        -- 目标 family × level 的开放角色
+  growth_factor   = exp(clamp(R² × 相对斜率, ±0.3))              -- 取 family 级（level=all）趋势，避免细分切片噪声
+  adjacency_factor = 0.5 + 0.5 × max P(skill | 用户已会技能)     -- 来自共现表
+  ```
+  加入 required_share 是因为 Code Review 这类“常被提到但很少硬性要求”的技能原本排名虚高。每条结果附一句解释。
+- **投递看板**：首次进入 applied 及之后状态时保存 JD 快照（只存一次）；状态流转记录在 `application_events`；JD 在快照后有变化时在看板上标记。
+- **通知**：core-api 以消费组 `core-api-notifications` 消费 `jobs.changed`，按关注的岗位、关注的公司（新岗位）和已投递的岗位展开，`(user_id, event_id)` 唯一约束保证幂等；事务提交后经 Redis pub/sub 广播，任一实例上的 SSE 连接都能收到（多实例可扩展）。前端用 fetch 读 SSE（可带 Bearer 头），断线指数退避重连。邮件未做。
+- **JD diff**：java-diff-utils 行级 diff，超过 6 行的不变段折叠为首尾各 2 行；技能变化（新增 / 删除 / 要求级别变化）取自两个版本的抽取结果。
+- **数据导出与删除**：`GET /me/export` 导出全部个人数据；`DELETE /me` 需再次输入密码，先删对象存储中的简历文件，再级联删除数据库记录。
+- **匹配推荐**：未做，依赖 job embedding，推迟到 P9 与 Agent 一起做。
+
 ### ⑤ AI 接口
 
 - **Agent（工具调用）**：工具如 `get_skill_trends`、`get_company_profile`、`get_my_applications`、`get_my_gaps`、`get_oa_profile`、`create_study_plan`；系统提示要求数字只能来自工具结果。
@@ -327,13 +345,17 @@ skill_cooccurrence(week, skill_a, skill_b, count, lift)
 job_embeddings(job_version_id, embedding vector)
 
 -- schema: core
-users(id, email, password_hash, created_at)
-user_preferences(user_id, roles[], locations[], levels[])
-resumes(id, user_id, object_key, parsed jsonb, created_at)
-user_skills(user_id, skill_id, level, source)
-watchlist(user_id, target_type, target_id)
-applications(id, user_id, job_id, jd_snapshot, status, notes, oa_deadline, interview_at)
-notifications(id, user_id, type, payload, read_at, created_at)
+users(id, email, password_hash, display_name, created_at, updated_at)
+refresh_tokens(id, user_id, token_hash, family_id, expires_at, used_at, revoked_at)
+user_preferences(user_id, family, level)
+resumes(id, user_id, object_key, filename, size_bytes, sha256, text, taxonomy_version, detected jsonb, created_at)
+user_skills(user_id, skill_id, state, source, resume_id, evidence[])   -- state: confirmed / dismissed; source: resume / manual
+watchlist(id, user_id, target_type, target_id)                    -- target_type: company / job
+applications(id, user_id, job_id NULL, company, title, url, status, notes, applied_at,
+             oa_deadline, interview_at, jd_version_id, jd_snapshot)  -- job_id 为空 = 未追踪的手动投递
+application_events(id, application_id, from_status, to_status, at)
+notifications(id, user_id, event_id, type, reason, job_id, company_id, company, title, version, read_at)
+             -- unique(user_id, event_id)；reason: watched_job / applied_job / watched_company
 
 -- schema: practice
 problem_tags(id, name, parent_id)
@@ -381,11 +403,11 @@ stories(id, user_id, title, situation, task, action, result, themes[], value_tag
 
 | 资源 | 接口 |
 |---|---|
-| Auth | `POST /auth/register` `POST /auth/login` `POST /auth/refresh` |
-| 市场 | `POST /graphql`（趋势、共现、公司画像） |
-| 岗位 | `GET /jobs` `GET /jobs/{id}` `GET /jobs/{id}/versions` `GET /jobs/{id}/diff?from=&to=` |
-| 个人 | `POST /resumes` `GET /me/skills` `GET /me/priorities` `CRUD /watchlist` `CRUD /applications` |
-| 通知 | `GET /notifications/stream`（SSE） |
+| Auth ✅ | `POST /auth/register` `POST /auth/login` `POST /auth/refresh` `POST /auth/logout` `GET /me` |
+| 市场 ✅ | `POST /graphql`（趋势、增长、共现、公司画像） |
+| 岗位 ✅ | `GET /jobs`（搜索） `GET /companies` `GET /jobs/{id}/versions` `GET /jobs/{id}/diff?from=&to=` |
+| 个人 ✅ | `POST/GET /resumes` `GET /me/skills` `PUT/DELETE /me/skills/{id}` `GET/PUT /me/preferences` `GET /me/priorities` `CRUD /watchlist` `CRUD /applications` `GET /me/export` `DELETE /me` |
+| 通知 ✅ | `GET /notifications` `GET /notifications/unread-count` `POST /notifications/read` `GET /notifications/stream`（SSE） |
 | OA | `GET /oa-profiles/{company}` `POST /problems/generate` `POST /submissions` `GET /me/mastery` `GET /me/study-plan` `POST /mock-exams` |
 | 面试 | `GET /interview-profiles/{company}` `POST /mock-interviews` `WS /mock-interviews/{id}` `GET /mock-interviews/{id}/evaluation` `CRUD /stories` |
 | 面板 | `GET /me/readiness/{applicationId}` |
@@ -459,7 +481,7 @@ skillradar/
 | **P1 采集** ✅ | Greenhouse / Lever / Ashby connectors、版本化、软删除、outbox、调度、分布式锁 | 稳定追踪 100+ 公司，每日自动同步，变更事件可见（已完成：1,769 家公司——45 家手工 + 1,724 家由 `cmd/discover` 从公开实习列表自动发现并验证；二次同步 0 误判） |
 | **P2 技能引擎** ✅ | 技能本体、Aho-Corasick、要求级别、LLM 兜底、候选审核、标注集评估 | 报告 P/R/F1；LLM 调用占比（已完成：394 技能、Aho-Corasick DFA、段落/要求级别、改写正则、公司套话过滤、岗位分类、版本化重抽取；盲标双人裁决的调参集 + 验证集，验证集 P 95.8% / R 79.5% / F1 86.9%；LLM 用于离线发现新技能（Opus 5.5，2,000 条，$18.55），LLM 在线兜底经试验为负收益未上线） |
 | **P3 趋势** ✅ | 周度聚合、增长/新兴、共现、公司画像、GraphQL、前端看板 | 能回答“近 8 周增长最快的技能”（已完成：以“角色”计的周度快照、共现 lift/PMI、公司技术栈、发布月份切面、REST + GraphQL（Redis 缓存）、React 看板、[市场报告](analysis/skill-market-report.md)；增长排名需积累 ≥4 个完整周，接口在此之前明确返回“历史不足”） |
-| **P4 个人层** | 认证、简历解析、优先级、关注列表、投递看板、SSE 通知、JD diff | 走通“上传简历 → 优先级 → JD 变更通知” |
+| **P4 个人层** ✅ | 认证、简历解析、优先级、关注列表、投递看板、SSE 通知、JD diff | 走通“上传简历 → 优先级 → JD 变更通知”（已完成：JWT + 轮换 refresh token、简历经同一技能引擎抽取、带解释的学习优先级、关注列表、投递看板与 JD 快照、Kafka → Redis pub/sub → SSE 实时通知、JD 技能/文本 diff、数据导出与账号删除；core-api 49 个集成测试（Testcontainers），端到端经 nginx 验证；OAuth、邮件通知、匹配推荐推迟） |
 | **P5 判题** | 沙箱、多语言、worker pool、提交与结果推送、题库（外部引用 + 手动题） | 安全测试通过（网络/fork 炸弹/超时/超内存） |
 | **P6 题目生成** | 生成流水线、对拍、性能校验、去重、指标 | 报告通过率与成本；人工抽检 |
 | **P7 OA 备战** | OA 画像、用户上报、掌握度（Elo）、SM-2、排程、模拟考 | 给定截止日期生成并动态调整计划 |

@@ -63,6 +63,25 @@ public class AnalyticsHttp {
         }
     }
 
+    /** Uncached POST of a JSON body (per-user computations such as priorities). */
+    public String post(String path, Object body) {
+        try {
+            return client.post()
+                    .uri(URI.create(baseUrl + path))
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(String.class);
+        } catch (RestClientResponseException e) {
+            if (e.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+                throw new NotFound(detail(e));
+            }
+            throw new Unavailable("analytics returned " + e.getStatusCode().value(), e);
+        } catch (RestClientException e) {
+            throw new Unavailable("analytics unreachable", e);
+        }
+    }
+
     private static String detail(RestClientResponseException e) {
         String body = e.getResponseBodyAsString();
         int i = body.indexOf("\"detail\":\"");

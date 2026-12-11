@@ -11,7 +11,9 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
+from .priorities import Adjacency, Candidate, Growth, score
 from .repo import TrendRepo
 
 MIN_GROWTH_WEEKS = 4
@@ -279,4 +281,72 @@ async def network(
         "week": w,
         "nodes": _round(top, "share"),
         "edges": _round(sparsify(edges, per_node), "lift"),
+    }
+
+
+class PriorityRequest(BaseModel):
+    known: list[str] = Field(default_factory=list, max_length=500)
+    family: str = "tech"
+    level: str = "all"
+    limit: int = Field(default=30, ge=1, le=200)
+    min_roles: int = Field(default=30, ge=1)
+
+
+@router.post("/priorities")
+async def priorities(req: PriorityRequest, repo: Repo) -> dict[str, Any]:
+    """Skills to learn next for a target slice, given the skills the user
+    knows (see analytics.trends.priorities for the scoring)."""
+    if req.family not in FAMILIES or req.level not in LEVELS:
+        raise HTTPException(422, "unknown family or level")
+    w = await resolve_week(repo, None)
+    _, rows = await repo.top_skills(w, "open", req.family, req.level, None, 400)
+    candidates = [
+        Candidate(
+            r["id"],
+            r["name"],
+            r["category"],
+            float(r["share"]),
+            int(r["roles"]),
+            float(r["required_share"]),
+        )
+        for r in rows
+        if int(r["roles"]) >= req.min_roles
+    ]
+    known = set(req.known)
+
+    growth: dict[str, Growth] = {}
+    full = full_weeks([x["week"] for x in await repo.weeks()], datetime.now(UTC).date())
+    window = full[-8:]
+    if len(window) >= MIN_GROWTH_WEEKS:
+        mix = list(TECH_FAMILIES) if req.family == "tech" else None
+        # Growth from the whole family (all levels): a level slice is too small
+        # for a weekly trend to be more than noise.
+        for g in await repo.growth(
+            window, req.family, "all", req.min_roles, 1000, mix_families=mix
+        ):
+            change = float(g["slope"]) * (len(window) - 1)
+            growth[g["id"]] = Growth(change, float(g["first_share"]), g["r2"])
+
+    adjacency = {
+        a["skill_id"]: Adjacency(float(a["p"]), a["via"])
+        for a in await repo.adjacency(w, sorted(known))
+    }
+    items = score(candidates, known, growth, adjacency, req.limit)
+    for it in items:
+        it["score"] = round(it["score"], 5)
+        it["demand"]["value"] = round(it["demand"]["value"], 5)
+        it["demand"]["share"] = round(it["demand"]["share"], 4)
+        it["demand"]["required_share"] = round(it["demand"]["required_share"], 3)
+        it["growth"]["factor"] = round(it["growth"]["factor"], 3)
+        if it["growth"]["relative_change"] is not None:
+            it["growth"]["relative_change"] = round(it["growth"]["relative_change"], 4)
+        it["adjacency"]["factor"] = round(it["adjacency"]["factor"], 3)
+        it["adjacency"]["p"] = round(it["adjacency"]["p"], 3)
+    return {
+        "week": w,
+        "family": req.family,
+        "level": req.level,
+        "growth_weeks": len(window) if growth else 0,
+        "known": len(known),
+        "items": items,
     }

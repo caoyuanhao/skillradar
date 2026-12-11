@@ -46,6 +46,7 @@ class TrendRepo(Protocol):
     async def network(
         self, week: date, nodes: int, min_lift: float, min_roles: int
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]: ...
+    async def adjacency(self, week: date, known: list[str]) -> list[dict[str, Any]]: ...
 
 
 class PgTrendRepo:
@@ -308,3 +309,23 @@ class PgTrendRepo:
             {"week": week, "ids": ids, "min_lift": min_lift, "min_roles": min_roles},
         )
         return top, edges
+
+    async def adjacency(self, week, known):
+        """For every skill co-occurring with one the user knows: the largest
+        P(skill | known skill) and which known skill gives it."""
+        if not known:
+            return []
+        return await self._all(
+            """WITH pairs AS (
+                   SELECT skill_b AS skill, skill_a AS via, p_b_given_a AS p
+                   FROM skills.skill_cooccurrence
+                   WHERE week = %(week)s AND skill_a = ANY (%(known)s)
+                   UNION ALL
+                   SELECT skill_a, skill_b, p_a_given_b
+                   FROM skills.skill_cooccurrence
+                   WHERE week = %(week)s AND skill_b = ANY (%(known)s))
+               SELECT DISTINCT ON (p.skill) p.skill AS skill_id, p.p, k.name AS via
+               FROM pairs p JOIN skills.skills k ON k.id = p.via
+               ORDER BY p.skill, p.p DESC""",
+            {"week": week, "known": known},
+        )

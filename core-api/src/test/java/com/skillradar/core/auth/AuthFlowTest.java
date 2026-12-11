@@ -1,70 +1,31 @@
 package com.skillradar.core.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.util.UUID;
-
 import jakarta.servlet.http.Cookie;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
-import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 import com.jayway.jsonpath.JsonPath;
+import com.skillradar.core.IntegrationTest;
 
 /** End-to-end auth flows against real Postgres (Flyway) and Redis containers. */
-@SpringBootTest(properties = {"spring.cache.type=none", "skillradar.auth.login-attempts=3"})
-@Testcontainers(disabledWithoutDocker = true)
-class AuthFlowTest {
-
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer postgres = new PostgreSQLContainer(
-            DockerImageName.parse("pgvector/pgvector:0.8.7-pg16-trixie").asCompatibleSubstituteFor("postgres"));
-
-    @Container
-    @ServiceConnection(name = "redis")
-    static GenericContainer<?> redis = new GenericContainer<>("redis:7.4.12-alpine").withExposedPorts(6379);
-
-    @Autowired
-    WebApplicationContext context;
-
-    MockMvc mvc;
-
-    @BeforeEach
-    void setUp() {
-        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-    }
+class AuthFlowTest extends IntegrationTest {
 
     private static String email() {
-        return "user-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
+        return randomEmail();
     }
 
     private static String json(String email, String password) {
         return "{\"email\":\"" + email + "\",\"password\":\"" + password + "\",\"displayName\":\"Test\"}";
-    }
-
-    private MvcResult register(String email, String password) throws Exception {
-        return mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(json(email, password)))
-                .andReturn();
     }
 
     private static String refreshCookie(MvcResult r) {

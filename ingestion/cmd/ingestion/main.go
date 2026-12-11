@@ -267,6 +267,10 @@ func extract(ctx context.Context, log *slog.Logger) error {
 		}
 		fmt.Fprintf(w, `{"taxonomy_version":%q,"skills":%d,"stale_versions":%d}`+"\n", tax.Version, len(tax.Skills), n)
 	})
+	// Free-text extraction for other services (résumés in core-api).
+	// Internal only: the port is not published outside the compose network
+	// in server deployments.
+	mux.HandleFunc("POST /v1/extract", extractor.TextHandler(svc.Extractor))
 	srv := &http.Server{Addr: ":" + envOr("PORT", "8083"), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

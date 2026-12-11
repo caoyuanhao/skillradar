@@ -23,6 +23,10 @@ spring:
   graphql:
     graphiql:
       enabled: ${GRAPHIQL_ENABLED:true}
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   flyway:
     # core-api owns the "core" schema; ingestion migrates its own schemas.
     schemas: core
@@ -56,6 +60,15 @@ skillradar:
   version: ${APP_VERSION:dev}
   analytics:
     url: ${ANALYTICS_URL:http://localhost:8001}
+  # Skill detection in free text (skill-extractor's POST /v1/extract).
+  extractor:
+    url: ${EXTRACTOR_URL:http://localhost:8083}
+  # Private objects (résumés). SeaweedFS locally; any S3-compatible store.
+  storage:
+    endpoint: ${S3_ENDPOINT:http://localhost:8333}
+    bucket: ${S3_PRIVATE_BUCKET:skillradar-private}
+    access-key: ${S3_ACCESS_KEY:skillradar}
+    secret-key: ${S3_SECRET_KEY:skillradar}
   auth:
     # Base64 HMAC key (>= 32 bytes). Empty: a random key per start (dev only;
     # every restart signs everyone out).

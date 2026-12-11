@@ -112,6 +112,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-skillradar}
       SPRING_DATA_REDIS_HOST: redis
       ANALYTICS_URL: http://analytics:8000
+      EXTRACTOR_URL: http://skill-extractor:8083
       # Base64 HMAC key for access tokens; unset = random per start (dev).
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
@@ -119,6 +120,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      seaweedfs: { condition: service_healthy }
       analytics: { condition: service_started }
     mem_limit: 512m
 

@@ -4,6 +4,8 @@ import java.security.SecureRandom;
 import java.util.Base64;
 
 import javax.crypto.SecretKey;
+
+import jakarta.servlet.DispatcherType;
 import javax.crypto.spec.SecretKeySpec;
 
 import org.slf4j.Logger;
@@ -42,6 +44,8 @@ public class SecurityConfig {
         http.csrf(c -> c.disable()) // no cookie-authenticated state-changing endpoints except SameSite=Strict refresh
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
+                        // async (SSE) and error dispatches of an already-authorized request
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/ping").permitAll()
                         .requestMatchers("/graphql", "/graphiql/**").permitAll()

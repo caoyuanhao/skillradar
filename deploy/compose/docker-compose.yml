@@ -121,6 +121,7 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       seaweedfs: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
       analytics: { condition: service_started }
     mem_limit: 512m
 

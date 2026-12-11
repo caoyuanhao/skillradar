@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS ingestion.job_versions (
     description_text TEXT NOT NULL,
     captured_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-INSERT INTO ingestion.companies (id, name) VALUES (1, 'Acme Robotics'), (2, 'Globex') ON CONFLICT DO NOTHING;
+-- 3 (Initrode) is reserved for tests that add their own postings
+INSERT INTO ingestion.companies (id, name) VALUES (1, 'Acme Robotics'), (2, 'Globex'), (3, 'Initrode') ON CONFLICT DO NOTHING;
 INSERT INTO ingestion.jobs (id, company_id, title, location, url, status, current_version) VALUES
     (10, 1, 'Software Engineer, New Grad', 'Boston, MA', 'https://jobs.example/acme/10', 'OPEN', 1),
     (11, 1, 'Robotics Intern', 'Remote', 'https://jobs.example/acme/11', 'OPEN', 1),

@@ -50,7 +50,7 @@ class TrackingFlowTest extends IntegrationTest {
     /** A fresh posting (unique ids) whose JD can be changed without affecting other tests. */
     private long newJob() {
         long id = ThreadLocalRandom.current().nextLong(1_000, 1_000_000_000);
-        jdbc.sql("INSERT INTO ingestion.jobs (id, company_id, title, status, current_version) VALUES (?, 2, 'Backend Engineer', 'OPEN', 1)")
+        jdbc.sql("INSERT INTO ingestion.jobs (id, company_id, title, status, current_version) VALUES (?, 3, 'Backend Engineer', 'OPEN', 1)")
                 .param(id).update();
         jdbc.sql("INSERT INTO ingestion.job_versions (id, job_id, version_no, title, description_text) VALUES (?, ?, 1, 'Backend Engineer', 'Original JD: Java and SQL.')")
                 .params(id * 10, id).update();

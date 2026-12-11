@@ -35,6 +35,7 @@ import com.jayway.jsonpath.JsonPath;
     "spring.cache.type=none",
     "skillradar.auth.login-attempts=3",
     "spring.flyway.locations=classpath:db/migration,classpath:db/testdata",
+    "skillradar.notifications.kafka-enabled=false", // only KafkaNotificationTest consumes
 })
 @Testcontainers(disabledWithoutDocker = true)
 public abstract class IntegrationTest {

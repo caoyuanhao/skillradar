@@ -23,6 +23,13 @@ spring:
   graphql:
     graphiql:
       enabled: ${GRAPHIQL_ENABLED:true}
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:localhost:19092}
+    consumer:
+      # A new consumer group starts at the end: notify about changes from now on.
+      auto-offset-reset: latest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
   servlet:
     multipart:
       max-file-size: 5MB
@@ -69,6 +76,10 @@ skillradar:
     bucket: ${S3_PRIVATE_BUCKET:skillradar-private}
     access-key: ${S3_ACCESS_KEY:skillradar}
     secret-key: ${S3_SECRET_KEY:skillradar}
+  notifications:
+    topic: jobs.changed
+    group: core-api-notifications
+    kafka-enabled: ${NOTIFICATIONS_KAFKA_ENABLED:true}
   auth:
     # Base64 HMAC key (>= 32 bytes). Empty: a random key per start (dev only;
     # every restart signs everyone out).

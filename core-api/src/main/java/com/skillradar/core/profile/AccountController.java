@@ -1,0 +1,119 @@
+package com.skillradar.core.profile;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.skillradar.core.auth.AuthController;
+import com.skillradar.core.auth.AuthService;
+import com.skillradar.core.resume.ObjectStore;
+
+/** The user's own data: export everything, or delete the account and its files. */
+@RestController
+@RequestMapping("/api/v1/me")
+public class AccountController {
+
+    private static final Logger log = LoggerFactory.getLogger(AccountController.class);
+
+    public record DeleteRequest(@NotBlank String password) {}
+
+    private final JdbcClient jdbc;
+    private final PasswordEncoder passwords;
+    private final ObjectStore store;
+
+    public AccountController(JdbcClient jdbc, PasswordEncoder passwords, ObjectStore store) {
+        this.jdbc = jdbc;
+        this.passwords = passwords;
+        this.store = store;
+    }
+
+    private static long uid(Jwt jwt) {
+        return Long.parseLong(jwt.getSubject());
+    }
+
+    /** Rows as maps, with SQL arrays turned into lists so they serialize as JSON arrays. */
+    private List<Map<String, Object>> rows(String sql, long user) {
+        List<Map<String, Object>> rows = jdbc.sql(sql).param(user).query().listOfRows();
+        for (Map<String, Object> row : rows) {
+            row.replaceAll((k, v) -> {
+                if (v instanceof java.sql.Array a) {
+                    try {
+                        return List.of((Object[]) a.getArray());
+                    } catch (java.sql.SQLException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+                return v;
+            });
+        }
+        return rows;
+    }
+
+    @GetMapping("/export")
+    public ResponseEntity<Map<String, Object>> export(@AuthenticationPrincipal Jwt jwt) {
+        long u = uid(jwt);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("exportedAt", Instant.now());
+        out.put("account", rows("SELECT id, email, display_name, created_at FROM core.users WHERE id = ?", u));
+        out.put("preferences", rows("SELECT family, level, updated_at FROM core.user_preferences WHERE user_id = ?", u));
+        out.put("skills", rows("SELECT skill_id, state, source, evidence, created_at, updated_at"
+                + " FROM core.user_skills WHERE user_id = ? ORDER BY skill_id", u));
+        out.put("resumes", rows("SELECT id, filename, size_bytes, created_at, detected::text AS detected, text"
+                + " FROM core.resumes WHERE user_id = ? ORDER BY created_at", u));
+        out.put("applications", rows("SELECT * FROM core.applications WHERE user_id = ? ORDER BY created_at", u));
+        out.put("applicationEvents", rows("SELECT e.* FROM core.application_events e"
+                + " JOIN core.applications a ON a.id = e.application_id WHERE a.user_id = ? ORDER BY e.at", u));
+        out.put("watchlist", rows("SELECT id, target_type, target_id, created_at FROM core.watchlist"
+                + " WHERE user_id = ? ORDER BY created_at", u));
+        out.put("notifications", rows("SELECT id, type, reason, job_id, company, title, version, created_at, read_at"
+                + " FROM core.notifications WHERE user_id = ? ORDER BY created_at", u));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"skillradar-export.json\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(out);
+    }
+
+    /**
+     * Deletes the account. Résumé files are removed from object storage first;
+     * then the user row, which cascades to every other table in core.
+     */
+    @DeleteMapping
+    public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody DeleteRequest req) {
+        long u = uid(jwt);
+        String hash = jdbc.sql("SELECT password_hash FROM core.users WHERE id = ?").param(u).query(String.class)
+                .optional().orElseThrow(AuthService.BadCredentials::new);
+        if (!passwords.matches(req.password(), hash)) {
+            throw new AuthService.BadCredentials();
+        }
+        List<String> keys = jdbc.sql("SELECT object_key FROM core.resumes WHERE user_id = ?").param(u)
+                .query(String.class).list();
+        for (String key : keys) {
+            store.delete(key); // fails the request (503) rather than leaving files behind
+        }
+        jdbc.sql("DELETE FROM core.users WHERE id = ?").param(u).update();
+        log.info("account {} deleted ({} résumé files removed)", u, keys.size());
+        ResponseCookie clear = ResponseCookie.from(AuthController.REFRESH_COOKIE, "")
+                .httpOnly(true).sameSite("Strict").path("/api/v1/auth").maxAge(Duration.ZERO).build();
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, clear.toString()).build();
+    }
+}

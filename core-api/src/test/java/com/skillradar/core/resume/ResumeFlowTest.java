@@ -40,6 +40,9 @@ class ResumeFlowTest extends IntegrationTest {
     @Autowired
     JdbcClient jdbc;
 
+    @Autowired
+    ObjectStore store;
+
     String token;
 
     @BeforeEach
@@ -186,6 +189,29 @@ class ResumeFlowTest extends IntegrationTest {
         int before = jdbc.sql("SELECT count(*) FROM core.resumes").query(Integer.class).single();
         assertThat(upload(token, resumePdf(), "cv.pdf").getResponse().getStatus()).isEqualTo(503);
         assertThat(jdbc.sql("SELECT count(*) FROM core.resumes").query(Integer.class).single()).isEqualTo(before);
+    }
+
+    @Test
+    void exportAndDeleteAccountRemoveEverything() throws Exception {
+        int id = JsonPath.read(body(upload(token, resumePdf(), "cv.pdf")), "$.resume.id");
+        String key = jdbc.sql("SELECT object_key FROM core.resumes WHERE id = ?").param(id).query(String.class).single();
+
+        MvcResult export = mvc.perform(get("/api/v1/me/export").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(body(export)).contains("\"skills\"").contains("python").contains("Experience: built data services");
+
+        mvc.perform(delete("/api/v1/me").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("{\"password\":\"wrong password!!\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/v1/me").header("Authorization", "Bearer " + token)
+                        .contentType("application/json").content("{\"password\":\"correct horse battery\"}"))
+                .andExpect(status().isNoContent());
+
+        assertThat(jdbc.sql("SELECT count(*) FROM core.resumes WHERE id = ?").param(id).query(Integer.class).single())
+                .isZero();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> store.get(key))
+                .isInstanceOf(ObjectStore.Unavailable.class); // the PDF is gone from storage too
+        mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
     }
 
     @Test

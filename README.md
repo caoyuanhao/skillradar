@@ -8,7 +8,7 @@ Job-market intelligence and interview prep for tech job seekers. SkillRadar cont
 4. **What does a company's OA cover, and how should I practice?** (verified AI-generated problems + sandboxed judge)
 5. **How does a company interview, and how am I doing?** (company-style mock interviews + calibrated evaluation)
 
-> Status: **P4 – personal layer** done: accounts, résumé → skill profile, learning priorities for a target role, watchlist, application board with JD snapshots, live change notifications (Kafka → SSE) and JD diffs, data export and account deletion. P3 trends: weekly skill aggregates, family-mix-adjusted growth, co-occurrence, company stacks, REST + GraphQL and a React dashboard; findings in the [market report](docs/analysis/skill-market-report.md). P2 skill engine: 394 skills, F1 86.9% on a blind held-out set. P1 ingestion: 1,769 companies across Greenhouse / Lever / Ashby. Next: P5 (sandboxed judge). See the [design doc](docs/DESIGN.md) for the full plan and milestones.
+> Status: **P4 – personal layer** done: accounts, résumé → skill profile, learning priorities for a target role, watchlist, application board with JD snapshots, live change notifications (Kafka → SSE) and JD diffs, data export and account deletion. P3 trends: weekly skill aggregates, family-mix-adjusted growth, co-occurrence, company stacks, REST + GraphQL and a React dashboard; findings in the [market report](docs/analysis/skill-market-report.md). P2 skill engine: 394 skills, F1 86.9% on a blind held-out set. P1 ingestion: 1,769 companies across Greenhouse / Lever / Ashby. In progress: P5 (sandboxed judge) – the sandbox and its security tests are done; submissions, the problem bank and result push are next. See the [design doc](docs/DESIGN.md) for the full plan and milestones.
 
 ## Architecture
 
@@ -25,7 +25,7 @@ web (React/TS) ──► core-api (Java/Spring Boot) ──► analytics (Python
 |---|---|---|---|---|
 | `core-api` | Java 25 · Spring Boot 4 | 8080 | `/actuator/health` | Users, watchlist, applications, notifications, readiness |
 | `ingestion` | Go | 8081 | `/healthz` `/readyz` | Connectors, incremental sync, versioning, skill matching |
-| `judge` | Go | 8082 | `/healthz` `/readyz` | Sandboxed code execution |
+| `judge` | Go | 8082 (localhost only) | `/healthz` `/readyz` | Sandboxed code execution (C++, Java, Python) |
 | `analytics` | Python 3.12 · FastAPI | 8001 | `/healthz` `/readyz` | Skills, trends, resume, OA practice, agent, MCP |
 | `interview` | Python 3.12 · FastAPI | 8002 | `/healthz` `/readyz` | Mock interviews, evaluation, voice |
 | `web` | TypeScript · React 19 | 5173 (dev) / 3000 (container) | — | Market dashboard (skills, growth, co-occurrence, company stacks) and personal pages (profile, priorities, board, watchlist, notifications) |
@@ -141,6 +141,27 @@ core-api (Spring Boot, Flyway schema `core`) adds per-user features on top of th
 | Notifications | `GET notifications` · `GET notifications/unread-count` · `POST notifications/read` · `GET notifications/stream` (SSE) |
 | Account | `GET me/export` · `DELETE me` |
 
+## Judge (P5, in progress)
+
+`judge` runs untrusted programs. Each submission gets a **disposable container** from `skillradar/judge-sandbox:1` (Debian trixie with g++ 14, OpenJDK 25, CPython 3.13, built by the compose service `judge-sandbox`), created through the Docker Engine API:
+
+| Wall | Setting |
+|---|---|
+| Network | `--network none` (only `lo`) |
+| Filesystem | read-only root; source and binaries in a 64 MB tmpfs `/box`; `/tmp` is noexec |
+| Identity | uid/gid 65534, all capabilities dropped, `no-new-privileges`, Docker's default seccomp profile |
+| Resources | memory = limit + runtime overhead with no swap, 64 pids, 1 CPU, 256 open files |
+
+Inside, `sandbox-runner` runs as PID 1 and adds per-test limits: rlimits applied before the program's first instruction (CPU backstop, 16 MB file size, stack, no core dumps), a wall-clock deadline for programs that sleep or block, an output cap, CPU time and peak RSS from `rusage`, OOM kills read from the container's cgroup, and `kill(-1)` plus reaping after every test so nothing a test starts survives into the next. **Expected outputs never enter the sandbox**: the runner returns what the program printed and the judge compares it outside (token, line, exact or float-tolerance checkers).
+
+Verdicts: AC, WA, TLE, MLE, OLE, RE, CE (compile and Python syntax errors), SE (judge failure). Time limits are given for C++; Java gets 2× + 0.5 s and Python 5×, as on HackerRank-style OA platforms. Judging stops at the first failing test unless `runAll` is set.
+
+`POST /v1/run` (internal, synchronous) takes `{language, source, tests: [{input, expected}], timeLimitMillis, memoryLimitMB, checker, runAll}`; `GET /v1/languages` lists languages and time factors. A+B judges in about 0.4 s (Python), 1 s (C++, mostly compilation) and 2 s (Java).
+
+**Security tests** (`judge/scripts/test-sandbox.sh`, also in CI): no network or DNS; fork and thread bombs end as TLE/RE and the judge stays healthy; busy loops, sleeping and blocked programs end as TLE; 1 GB allocations, slow growth, Python lists and Java heaps end as MLE; output floods end as OLE with bounded stderr; writes outside `/box` fail and `/tmp` cannot execute; the program runs as 65534 with zero effective and bounding capabilities, `NoNewPrivs` and seccomp on; no judge environment leaks in; a detached background process cannot affect the next test.
+
+The judge needs the Docker socket to create sandboxes, which makes the judge process itself root-equivalent on the host: it never executes submitted code itself, its port is bound to localhost, and a socket proxy or a separate judge host is the next hardening step for a public deployment.
+
 ## Backups
 
 The database is the only state that cannot be rebuilt (job version history accumulates over time). Scripts in [`scripts/`](scripts/):
@@ -157,7 +178,7 @@ First run (2026-11-10): 1.17 GB database → 142 MB dump in 106 s; restore drill
 
 | Service | Command |
 |---|---|
-| Go services | `go vet ./... && go test ./...` (in `ingestion/` or `judge/`). Store integration tests need `TEST_DATABASE_URL=postgres://skillradar:skillradar@localhost:5432/skillradar_test?sslmode=disable` (the name must end in `_test`; created by `deploy/compose/initdb`) |
+| Go services | `go vet ./... && go test ./...` (in `ingestion/` or `judge/`). Sandbox integration and security tests: `judge/scripts/test-sandbox.sh` (needs Docker; runs them in a Linux container). Store integration tests need `TEST_DATABASE_URL=postgres://skillradar:skillradar@localhost:5432/skillradar_test?sslmode=disable` (the name must end in `_test`; created by `deploy/compose/initdb`) |
 | core-api | `./mvnw verify` (49 tests; integration tests start Postgres, Redis, SeaweedFS and Redpanda with Testcontainers, so Docker must be running) |
 | Python services | `uv run ruff check . && uv run pytest` |
 | web | `npm run lint && npm test && npm run build` |

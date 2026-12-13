@@ -1,7 +1,8 @@
 // Command judge runs the code-execution (judge) service.
 //
-// P0: HTTP health/readiness only. P5 adds the Kafka consumer, the sandboxed
-// runner and result publishing (docs/DESIGN.md §4 ⑥f).
+// It runs untrusted programs in disposable Docker containers (internal/sandbox)
+// and serves synchronous runs on POST /v1/run for other services. See
+// docs/DESIGN.md §4 ⑥f.
 package main
 
 import (
@@ -11,9 +12,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
+	"skillradar/judge/internal/api"
+	"skillradar/judge/internal/docker"
+	"skillradar/judge/internal/sandbox"
 	"skillradar/judge/internal/server"
 )
 
@@ -30,15 +35,46 @@ func main() {
 		os.Exit(1)
 	}
 
-	addr := ":" + envOr("PORT", "8082")
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           server.NewMux("judge", version, checkers),
-		ReadHeaderTimeout: 5 * time.Second,
+	cli, err := docker.New(os.Getenv("DOCKER_HOST"))
+	if err != nil {
+		logger.Error("invalid DOCKER_HOST", "err", err)
+		os.Exit(1)
 	}
+	judge := sandbox.New(cli, sandbox.Config{
+		Image:   envOr("JUDGE_SANDBOX_IMAGE", "skillradar/judge-sandbox:1"),
+		Workers: envInt("JUDGE_WORKERS", 2),
+	}, logger)
+	checkers = append(checkers, sandboxChecker{judge})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// The daemon or image may not be ready yet; readiness reports it until then.
+	go func() {
+		for {
+			prepCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			err := judge.Prepare(prepCtx)
+			cancel()
+			if err == nil || ctx.Err() != nil {
+				return
+			}
+			logger.Warn("sandbox not ready", "err", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(10 * time.Second):
+			}
+		}
+	}()
+
+	mux := server.NewMux("judge", version, checkers)
+	api.Register(mux, judge)
+	addr := ":" + envOr("PORT", "8082")
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 
 	go func() {
 		logger.Info("listening", "addr", addr, "version", version)
@@ -63,6 +99,19 @@ func envOr(key, def string) string {
 	}
 	return def
 }
+
+func envInt(key string, def int) int {
+	if v, err := strconv.Atoi(os.Getenv(key)); err == nil && v > 0 {
+		return v
+	}
+	return def
+}
+
+// sandboxChecker reports readiness of the Docker daemon and sandbox image.
+type sandboxChecker struct{ judge *sandbox.Judge }
+
+func (sandboxChecker) Name() string                      { return "sandbox" }
+func (c sandboxChecker) Check(ctx context.Context) error { return c.judge.Ready(ctx) }
 
 func logLevel() slog.Level {
 	var l slog.Level

@@ -160,18 +160,40 @@ services:
       redpanda: { condition: service_healthy }
     mem_limit: 384m
 
+  # Runs untrusted code: each submission gets a disposable container from the
+  # sandbox image (no network, read-only, non-root, no capabilities, memory/
+  # pids/CPU limits). The judge needs the Docker socket for that, so its port
+  # is bound to localhost only and it must never be exposed.
   judge:
     <<: *app-defaults
     build: ../../judge
     environment:
       <<: *app-env
       PORT: "8082"
-    ports: ["${JUDGE_PORT:-8082}:8082"]
+      JUDGE_SANDBOX_IMAGE: skillradar/judge-sandbox:1
+      JUDGE_WORKERS: ${JUDGE_WORKERS:-2}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    # Group owning the socket: 0 on Docker Desktop, the docker group's gid on Linux.
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    ports: ["127.0.0.1:${JUDGE_PORT:-8082}:8082"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       redpanda: { condition: service_healthy }
+      judge-sandbox: { condition: service_completed_successfully }
     mem_limit: 128m
+
+  # Builds the sandbox image (language toolchains + sandbox-runner); the
+  # container only prints the runner version and exits.
+  judge-sandbox:
+    image: skillradar/judge-sandbox:1
+    build:
+      context: ../../judge
+      dockerfile: sandbox/Dockerfile
+    profiles: ["apps"]
+    command: ["version"]
+    restart: "no"
 
   analytics:
     <<: *app-defaults

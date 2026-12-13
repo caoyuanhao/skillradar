@@ -271,6 +271,15 @@ type Connector interface {
 - 结果：AC / WA / TLE / MLE / RE / CE，逐用例结果；回写并通过 SSE 推送。
 - 后续优化：容器池预热、gVisor / Firecracker 更强隔离（可选研究）。
 
+**实现情况（P5.1 沙箱，2026-12）**：
+- judge 通过自写的最小 Docker Engine API 客户端（create / attach / start / kill / inspect / remove）为每次提交创建一次性容器；所有安全参数集中在 `sandbox.containerConfig`：无网络、只读根文件系统、`/box` tmpfs（可执行）、`/tmp` noexec、uid 65534、`cap-drop ALL`、`no-new-privileges`、默认 seccomp、内存（无 swap）/ pids 64 / 1 CPU / nofile 256。
+- 容器内 `sandbox-runner` 为 PID 1：经 `exec` 子命令先设 rlimit 再 exec 用户程序；墙钟超时杀进程组；输出上限；rusage 取 CPU 时间与峰值 RSS；读取 cgroup `memory.events` 的 oom_kill 判 MLE；每个用例后 `kill(-1)` 并回收，杜绝残留进程影响下一个用例。
+- **期望输出不进入沙箱**：runner 只回传程序输出，比对在沙箱外进行（tokens / lines / exact / float）。runner 与用户程序同 uid，若把答案放进容器，程序可能通过 /proc 读取。
+- 语言：C++（g++ 14，GNU++20）、Java（OpenJDK 25，CDS 加速启动，`-Xmx` 限堆）、Python 3.13（先做语法检查，语法错误判 CE）。时限以 C++ 为基准，Java 2× + 0.5 s、Python 5×。
+- 判定：AC / WA / TLE / MLE / OLE / RE / CE / SE；默认遇到首个失败用例即停止（杀容器）。
+- 取舍：judge 需挂载 Docker socket（等同宿主 root），但自身从不执行提交的代码，端口只绑定 localhost；公开部署时加 socket proxy（只放行 containers API）或独立判题主机。
+- 安全测试（集成测试，CI 中运行）：网络/DNS、fork 与线程炸弹、忙循环/睡眠/阻塞超时、四种内存溢出、输出洪泛、文件系统写入与 noexec、权限（uid、capabilities、NoNewPrivs、seccomp）、环境变量泄露、残留进程。
+
 **6g. 模拟考**：按公司画像组卷（生成题 + 题库），限时、禁看提示，结束后出报告并更新掌握度。
 
 ### ⑦ 面试情报与模拟面试
@@ -482,7 +491,7 @@ skillradar/
 | **P2 技能引擎** ✅ | 技能本体、Aho-Corasick、要求级别、LLM 兜底、候选审核、标注集评估 | 报告 P/R/F1；LLM 调用占比（已完成：394 技能、Aho-Corasick DFA、段落/要求级别、改写正则、公司套话过滤、岗位分类、版本化重抽取；盲标双人裁决的调参集 + 验证集，验证集 P 95.8% / R 79.5% / F1 86.9%；LLM 用于离线发现新技能（Opus 5.5，2,000 条，$18.55），LLM 在线兜底经试验为负收益未上线） |
 | **P3 趋势** ✅ | 周度聚合、增长/新兴、共现、公司画像、GraphQL、前端看板 | 能回答“近 8 周增长最快的技能”（已完成：以“角色”计的周度快照、共现 lift/PMI、公司技术栈、发布月份切面、REST + GraphQL（Redis 缓存）、React 看板、[市场报告](analysis/skill-market-report.md)；增长排名需积累 ≥4 个完整周，接口在此之前明确返回“历史不足”） |
 | **P4 个人层** ✅ | 认证、简历解析、优先级、关注列表、投递看板、SSE 通知、JD diff | 走通“上传简历 → 优先级 → JD 变更通知”（已完成：JWT + 轮换 refresh token、简历经同一技能引擎抽取、带解释的学习优先级、关注列表、投递看板与 JD 快照、Kafka → Redis pub/sub → SSE 实时通知、JD 技能/文本 diff、数据导出与账号删除；core-api 49 个集成测试（Testcontainers），端到端经 nginx 验证；OAuth、邮件通知、匹配推荐推迟） |
-| **P5 判题** | 沙箱、多语言、worker pool、提交与结果推送、题库（外部引用 + 手动题） | 安全测试通过（网络/fork 炸弹/超时/超内存） |
+| **P5 判题** 🚧 | 沙箱、多语言、worker pool、提交与结果推送、题库（外部引用 + 手动题） | 安全测试通过（网络/fork 炸弹/超时/超内存）（P5.1 已完成：一次性容器沙箱、C++/Java/Python、并发上限、同步 `/v1/run`，安全测试全部通过；待做：提交表与 Kafka 队列、题库、结果 SSE 推送、前端编辑器） |
 | **P6 题目生成** | 生成流水线、对拍、性能校验、去重、指标 | 报告通过率与成本；人工抽检 |
 | **P7 OA 备战** | OA 画像、用户上报、掌握度（Elo）、SM-2、排程、模拟考 | 给定截止日期生成并动态调整计划 |
 | **P8 模拟面试（文字）** | 面试画像、状态机面试官、Coding / BQ / 简历深挖、评分 Agent、校准、故事库 | 报告评分一致性与人工相关性 |

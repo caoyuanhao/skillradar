@@ -48,6 +48,11 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
       - run: go test -race -coverprofile=coverage.out ./...
+      - name: sandbox integration and security tests
+        if: matrix.service == 'judge'
+        run: |
+          docker build -f sandbox/Dockerfile -t skillradar/judge-sandbox:1 .
+          JUDGE_IT=1 go test -count=1 -timeout 15m ./internal/sandbox/
 
   java:
     name: java (core-api)

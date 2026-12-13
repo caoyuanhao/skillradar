@@ -184,7 +184,8 @@ services:
       judge-sandbox: { condition: service_completed_successfully }
     # In-flight submissions get 20 s to finish before they are handed back.
     stop_grace_period: 30s
-    mem_limit: 128m
+    # Holds the tests of the submissions being judged (up to ~8 MB each).
+    mem_limit: 256m
 
   # Builds the sandbox image (language toolchains + sandbox-runner); the
   # container only prints the runner version and exits.

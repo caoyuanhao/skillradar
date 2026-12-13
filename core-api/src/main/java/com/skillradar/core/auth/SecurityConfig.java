@@ -48,6 +48,9 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/ping").permitAll()
+                        // The problem bank is public; signed-in users also get their progress.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/problems", "/api/v1/problems/*",
+                                "/api/v1/problem-tags").permitAll()
                         .requestMatchers("/graphql", "/graphiql/**").permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/register", "/api/v1/auth/login",

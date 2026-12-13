@@ -1,0 +1,10 @@
+title: Calm Sensor Streak
+difficulty: medium
+tags: [sliding-window, monotonic-queue]
+time_limit_ms: 1000
+memory_limit_mb: 256
+samples:
+  - input: "7 2\n4 6 5 3 7 8 6\n"
+    output: "3\n"
+  - input: "5 0\n1 1 2 2 2\n"
+    output: "3\n"

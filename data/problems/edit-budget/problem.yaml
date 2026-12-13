@@ -1,0 +1,12 @@
+title: Template Edit Budget
+difficulty: medium
+tags: [dynamic-programming, strings]
+time_limit_ms: 1000
+memory_limit_mb: 256
+samples:
+  - input: "kitten\nsitting\n"
+    output: "3\n"
+  - input: "abc\nabc\n"
+    output: "0\n"
+  - input: "a\nxyz\n"
+    output: "3\n"

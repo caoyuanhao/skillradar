@@ -1,0 +1,54 @@
+# Well-known practice problems on other sites, by topic. Only the number,
+# title, difficulty, our topic tags and a link are stored: no statements, no
+# tests (they are judged on their own site). Slugs are the site's URL slugs.
+source: LeetCode
+url: https://leetcode.com/problems/{slug}/
+problems:
+  - {number: 1, slug: two-sum, title: Two Sum, difficulty: easy, tags: [arrays-hashing]}
+  - {number: 49, slug: group-anagrams, title: Group Anagrams, difficulty: medium, tags: [arrays-hashing, strings, sorting]}
+  - {number: 128, slug: longest-consecutive-sequence, title: Longest Consecutive Sequence, difficulty: medium, tags: [arrays-hashing]}
+  - {number: 238, slug: product-of-array-except-self, title: Product of Array Except Self, difficulty: medium, tags: [arrays-hashing, prefix-sum]}
+  - {number: 347, slug: top-k-frequent-elements, title: Top K Frequent Elements, difficulty: medium, tags: [arrays-hashing, heap]}
+  - {number: 15, slug: 3sum, title: 3Sum, difficulty: medium, tags: [two-pointers, sorting]}
+  - {number: 42, slug: trapping-rain-water, title: Trapping Rain Water, difficulty: hard, tags: [two-pointers, monotonic-queue]}
+  - {number: 3, slug: longest-substring-without-repeating-characters, title: Longest Substring Without Repeating Characters, difficulty: medium, tags: [sliding-window, strings]}
+  - {number: 76, slug: minimum-window-substring, title: Minimum Window Substring, difficulty: hard, tags: [sliding-window, strings]}
+  - {number: 239, slug: sliding-window-maximum, title: Sliding Window Maximum, difficulty: hard, tags: [sliding-window, monotonic-queue, heap]}
+  - {number: 121, slug: best-time-to-buy-and-sell-stock, title: Best Time to Buy and Sell Stock, difficulty: easy, tags: [arrays-hashing, greedy]}
+  - {number: 20, slug: valid-parentheses, title: Valid Parentheses, difficulty: easy, tags: [stack, strings]}
+  - {number: 739, slug: daily-temperatures, title: Daily Temperatures, difficulty: medium, tags: [stack, monotonic-queue]}
+  - {number: 84, slug: largest-rectangle-in-histogram, title: Largest Rectangle in Histogram, difficulty: hard, tags: [stack, monotonic-queue]}
+  - {number: 704, slug: binary-search, title: Binary Search, difficulty: easy, tags: [binary-search]}
+  - {number: 33, slug: search-in-rotated-sorted-array, title: Search in Rotated Sorted Array, difficulty: medium, tags: [binary-search]}
+  - {number: 875, slug: koko-eating-bananas, title: Koko Eating Bananas, difficulty: medium, tags: [binary-search]}
+  - {number: 1011, slug: capacity-to-ship-packages-within-d-days, title: Capacity To Ship Packages Within D Days, difficulty: medium, tags: [binary-search, greedy]}
+  - {number: 206, slug: reverse-linked-list, title: Reverse Linked List, difficulty: easy, tags: [linked-list]}
+  - {number: 21, slug: merge-two-sorted-lists, title: Merge Two Sorted Lists, difficulty: easy, tags: [linked-list]}
+  - {number: 23, slug: merge-k-sorted-lists, title: Merge k Sorted Lists, difficulty: hard, tags: [linked-list, heap]}
+  - {number: 146, slug: lru-cache, title: LRU Cache, difficulty: medium, tags: [design, linked-list, arrays-hashing]}
+  - {number: 98, slug: validate-binary-search-tree, title: Validate Binary Search Tree, difficulty: medium, tags: [trees, dfs]}
+  - {number: 102, slug: binary-tree-level-order-traversal, title: Binary Tree Level Order Traversal, difficulty: medium, tags: [trees, bfs]}
+  - {number: 124, slug: binary-tree-maximum-path-sum, title: Binary Tree Maximum Path Sum, difficulty: hard, tags: [trees, dfs, dynamic-programming]}
+  - {number: 208, slug: implement-trie-prefix-tree, title: Implement Trie (Prefix Tree), difficulty: medium, tags: [tries, design, strings]}
+  - {number: 215, slug: kth-largest-element-in-an-array, title: Kth Largest Element in an Array, difficulty: medium, tags: [heap, sorting]}
+  - {number: 295, slug: find-median-from-data-stream, title: Find Median from Data Stream, difficulty: hard, tags: [heap, design]}
+  - {number: 56, slug: merge-intervals, title: Merge Intervals, difficulty: medium, tags: [intervals, sorting]}
+  - {number: 435, slug: non-overlapping-intervals, title: Non-overlapping Intervals, difficulty: medium, tags: [intervals, greedy]}
+  - {number: 78, slug: subsets, title: Subsets, difficulty: medium, tags: [backtracking]}
+  - {number: 79, slug: word-search, title: Word Search, difficulty: medium, tags: [backtracking, dfs]}
+  - {number: 200, slug: number-of-islands, title: Number of Islands, difficulty: medium, tags: [graphs, dfs, bfs]}
+  - {number: 994, slug: rotting-oranges, title: Rotting Oranges, difficulty: medium, tags: [graphs, bfs]}
+  - {number: 417, slug: pacific-atlantic-water-flow, title: Pacific Atlantic Water Flow, difficulty: medium, tags: [graphs, dfs]}
+  - {number: 127, slug: word-ladder, title: Word Ladder, difficulty: hard, tags: [graphs, bfs, strings]}
+  - {number: 207, slug: course-schedule, title: Course Schedule, difficulty: medium, tags: [graphs, topological-sort]}
+  - {number: 547, slug: number-of-provinces, title: Number of Provinces, difficulty: medium, tags: [graphs, union-find]}
+  - {number: 684, slug: redundant-connection, title: Redundant Connection, difficulty: medium, tags: [graphs, union-find]}
+  - {number: 743, slug: network-delay-time, title: Network Delay Time, difficulty: medium, tags: [graphs, shortest-path, heap]}
+  - {number: 70, slug: climbing-stairs, title: Climbing Stairs, difficulty: easy, tags: [dynamic-programming]}
+  - {number: 198, slug: house-robber, title: House Robber, difficulty: medium, tags: [dynamic-programming]}
+  - {number: 322, slug: coin-change, title: Coin Change, difficulty: medium, tags: [dynamic-programming]}
+  - {number: 300, slug: longest-increasing-subsequence, title: Longest Increasing Subsequence, difficulty: medium, tags: [dynamic-programming, binary-search]}
+  - {number: 1143, slug: longest-common-subsequence, title: Longest Common Subsequence, difficulty: medium, tags: [dynamic-programming, strings]}
+  - {number: 72, slug: edit-distance, title: Edit Distance, difficulty: medium, tags: [dynamic-programming, strings]}
+  - {number: 53, slug: maximum-subarray, title: Maximum Subarray, difficulty: medium, tags: [dynamic-programming, greedy]}
+  - {number: 191, slug: number-of-1-bits, title: Number of 1 Bits, difficulty: easy, tags: [bit-manipulation]}

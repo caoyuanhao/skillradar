@@ -1,0 +1,8 @@
+title: Merging Office Networks
+difficulty: medium
+tags: [union-find, graphs]
+time_limit_ms: 1000
+memory_limit_mb: 256
+samples:
+  - input: "5 6\nC\nU 1 2\nQ 1 2\nQ 2 3\nU 2 3\nC\n"
+    output: "5\nYES\nNO\n3\n"

@@ -1,0 +1,10 @@
+title: Warehouse Escape Route
+difficulty: medium
+tags: [bfs, graphs]
+time_limit_ms: 2000
+memory_limit_mb: 256
+samples:
+  - input: "3 4\nS.#.\n..#E\n....\n"
+    output: "6\n"
+  - input: "2 2\nS#\n#E\n"
+    output: "-1\n"

@@ -1,0 +1,8 @@
+title: Ledger Range Totals
+difficulty: easy
+tags: [prefix-sum, arrays-hashing]
+time_limit_ms: 1000
+memory_limit_mb: 256
+samples:
+  - input: "5 3\n3 -1 4 1 5\n1 3\n2 5\n4 4\n"
+    output: "6\n9\n1\n"

@@ -1,0 +1,12 @@
+title: Relay Leg Planning
+difficulty: medium
+tags: [binary-search, greedy]
+time_limit_ms: 1000
+memory_limit_mb: 256
+samples:
+  - input: "5 2\n7 2 5 10 8\n"
+    output: "18\n"
+  - input: "4 4\n1 2 3 4\n"
+    output: "4\n"
+  - input: "3 1\n5 5 5\n"
+    output: "15\n"

@@ -1,0 +1,12 @@
+title: Nested Config Depth
+difficulty: easy
+tags: [stack, strings]
+time_limit_ms: 1000
+memory_limit_mb: 256
+samples:
+  - input: "([]{()})\n"
+    output: "3\n"
+  - input: "([)]\n"
+    output: "-1\n"
+  - input: "((\n"
+    output: "-1\n"

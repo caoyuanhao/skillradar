@@ -1,0 +1,297 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ProblemDetail, Submission, SubmissionDetail } from '../api/practice'
+import { emitLive } from '../auth/live'
+import { ApiError } from '../auth/session'
+
+// ---------------------------------------------------------------- fakes
+
+const auth = vi.hoisted(() => ({ status: 'signed-in' as 'signed-in' | 'signed-out' }))
+vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ status: auth.status, session: null }) }))
+
+type Handler = (path: string, init?: RequestInit) => unknown
+const server = vi.hoisted(() => ({ handle: null as unknown as Handler, calls: [] as { path: string; init?: RequestInit }[] }))
+vi.mock('../auth/session', async (orig) => {
+  const real = await orig<typeof import('../auth/session')>()
+  return {
+    ...real,
+    apiJson: vi.fn(async (path: string, init?: RequestInit) => {
+      server.calls.push({ path, init })
+      return server.handle(path, init)
+    }),
+  }
+})
+
+const problem: ProblemDetail = {
+  id: 9,
+  slug: 'pair-sum-count',
+  title: 'Matching Crate Pairs',
+  difficulty: 'easy',
+  tags: ['arrays-hashing'],
+  origin: 'manual',
+  externalUrl: null,
+  sourceLabel: null,
+  judgeable: true,
+  status: null,
+  statement: 'Count pairs that sum to **K**.\n\n### Input\nThe first line has `n` and `K`.',
+  timeLimitMs: 1000,
+  memoryLimitMb: 256,
+  checker: 'tokens',
+  samples: [{ input: '5 6\n1 5 3 3 2\n', output: '2\n' }],
+  hiddenTests: 11,
+  languages: [
+    { id: 'cpp', name: 'C++ (g++ 14)', timeLimit: '1000 ms' },
+    { id: 'java', name: 'Java 25', timeLimit: '2500 ms' },
+    { id: 'python', name: 'Python 3.13', timeLimit: '5000 ms' },
+  ],
+  recentSubmissions: [],
+}
+
+const summary = (over: Partial<Submission> = {}): Submission => ({
+  id: 41,
+  problemId: 9,
+  problemSlug: 'pair-sum-count',
+  problemTitle: 'Matching Crate Pairs',
+  language: 'python',
+  status: 'queued',
+  verdict: null,
+  passed: null,
+  total: null,
+  timeMs: null,
+  memoryKb: null,
+  createdAt: '2026-12-12T00:00:00Z',
+  finishedAt: null,
+  ...over,
+})
+
+const detail = (over: Partial<SubmissionDetail> = {}): SubmissionDetail => ({
+  ...summary(),
+  source: 'print(2)',
+  compileOutput: null,
+  results: null,
+  message: null,
+  ...over,
+})
+
+const done = detail({
+  status: 'done',
+  verdict: 'WA',
+  passed: 0,
+  total: 12,
+  timeMs: 16,
+  memoryKb: 23_000,
+  results: [{ id: 1, verdict: 'WA', timeMs: 16, memoryKb: 23_000, sample: true, reason: 'token 1 differs', output: '0\n' }],
+})
+
+let submission: SubmissionDetail
+
+function routes(p: ProblemDetail = problem): Handler {
+  return (path, init) => {
+    if (path === '/api/v1/problem-tags') return [{ slug: 'arrays-hashing', name: 'Arrays & hashing', problems: 3 }]
+    if (path.startsWith('/api/v1/problems/')) return p
+    if (path === '/api/v1/submissions' && init?.method === 'POST') return summary()
+    if (path === '/api/v1/submissions/41') return submission
+    throw new Error(`unexpected ${init?.method ?? 'GET'} ${path}`)
+  }
+}
+
+async function renderPage(slug = 'pair-sum-count') {
+  const { default: ProblemPage } = await import('./ProblemPage')
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[`/practice/${slug}`]}>
+        <Routes>
+          <Route path="/practice/:slug" element={<ProblemPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+const editor = () => screen.getByRole('textbox', { name: 'Source code' }) as HTMLTextAreaElement
+
+beforeEach(() => {
+  auth.status = 'signed-in'
+  server.calls = []
+  server.handle = routes()
+  submission = detail()
+  localStorage.clear()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+// ---------------------------------------------------------------- tests
+
+describe('ProblemPage', () => {
+  it('renders the statement, samples and limits', async () => {
+    await renderPage()
+    expect(await screen.findByRole('heading', { name: /Matching Crate Pairs/ })).toBeTruthy()
+    expect(screen.getAllByText('K').map((e) => e.tagName)).toEqual(['STRONG', 'CODE'])
+    expect(screen.getByText('n').tagName).toBe('CODE')
+    expect(screen.getByRole('heading', { name: 'Input' })).toBeTruthy()
+    expect(screen.getByText(/Judged on 1 sample and 11 hidden tests/)).toBeTruthy()
+    expect(await screen.findByText(/Arrays & hashing/)).toBeTruthy() // tag name, not slug
+    expect(editor().value).toContain('#include <bits/stdc++.h>')
+  })
+
+  it('asks anonymous visitors to sign in instead of submitting', async () => {
+    auth.status = 'signed-out'
+    await renderPage()
+    const link = await screen.findByRole('link', { name: 'Sign in to submit' })
+    expect(link.getAttribute('href')).toBe('/login?next=%2Fpractice%2Fpair-sum-count')
+    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull()
+  })
+
+  it('submits, then shows the verdict when the live push arrives', async () => {
+    const user = userEvent.setup()
+    await renderPage()
+    await user.selectOptions(await screen.findByRole('combobox'), 'python')
+    await user.clear(editor())
+    await user.type(editor(), 'print(0)')
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+    const post = server.calls.find((c) => c.init?.method === 'POST')!
+    expect(JSON.parse(post.init!.body as string)).toEqual({ problemId: 9, language: 'python', source: 'print(0)' })
+    expect(await screen.findByText('Queued…')).toBeTruthy()
+
+    submission = done
+    act(() => emitLive({ event: 'submission', data: JSON.stringify(summary({ status: 'done', verdict: 'WA' })) }))
+    const result = await screen.findByText('Wrong answer')
+    const panel = result.closest('.result') as HTMLElement
+    expect(within(panel).getByText(/0\/12 tests · 16 ms · 22.5 MB/)).toBeTruthy()
+    expect(within(panel).getByText('token 1 differs')).toBeTruthy()
+    expect(within(panel).getByLabelText('Your output').textContent).toBe('0\n')
+  })
+
+  it('falls back to polling while a submission is pending', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Submit' }))
+    expect(await screen.findByText('Queued…')).toBeTruthy()
+
+    submission = detail({ status: 'running' })
+    await act(() => vi.advanceTimersByTimeAsync(3100))
+    expect(await screen.findByText('Judging…')).toBeTruthy()
+
+    submission = done
+    await act(() => vi.advanceTimersByTimeAsync(3100))
+    expect(await screen.findByText('Wrong answer')).toBeTruthy()
+
+    // Once done, polling stops.
+    const polls = server.calls.filter((c) => c.path === '/api/v1/submissions/41').length
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(server.calls.filter((c) => c.path === '/api/v1/submissions/41').length).toBe(polls)
+  })
+
+  it('ignores pushes for other submissions', async () => {
+    const user = userEvent.setup()
+    await renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Submit' }))
+    await screen.findByText('Queued…')
+    const before = server.calls.length
+    act(() => emitLive({ event: 'submission', data: JSON.stringify(summary({ id: 99, problemSlug: 'other' })) }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(server.calls.slice(before).some((c) => c.path === '/api/v1/submissions/41')).toBe(false)
+  })
+
+  it('shows why a submission was refused', async () => {
+    server.handle = (path, init) => {
+      if (init?.method === 'POST') throw new ApiError(429, 'wait for your earlier submissions to finish')
+      return routes()(path, init)
+    }
+    const user = userEvent.setup()
+    await renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Submit' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('wait for your earlier submissions')
+  })
+
+  it('keeps a draft per language and restores it', async () => {
+    const user = userEvent.setup()
+    const first = await renderPage()
+    await screen.findByRole('combobox')
+    await user.clear(editor())
+    await user.type(editor(), 'int main(){{}')
+    await waitFor(() => expect(localStorage.getItem('skillradar:draft:pair-sum-count:cpp')).toBe('int main(){}'))
+
+    await user.selectOptions(screen.getByRole('combobox'), 'python')
+    expect(editor().value).toContain('import sys') // python starter, not the C++ draft
+    first.unmount()
+
+    await renderPage() // language and draft come back
+    await screen.findByRole('combobox')
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('python')
+    await user.selectOptions(screen.getByRole('combobox'), 'cpp')
+    expect(editor().value).toBe('int main(){}')
+  })
+
+  it('reset asks first and restores the starter', async () => {
+    const user = userEvent.setup()
+    await renderPage()
+    await screen.findByRole('combobox')
+    await user.type(editor(), 'garbage')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(editor().value).toContain('garbage')
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(editor().value).not.toContain('garbage')
+    expect(confirm).toHaveBeenCalledTimes(2)
+  })
+
+  it('Tab indents and Ctrl+Enter submits', async () => {
+    const user = userEvent.setup()
+    await renderPage()
+    await screen.findByRole('combobox')
+    await user.clear(editor())
+    await user.type(editor(), 'x')
+    await user.keyboard('{Tab}')
+    expect(editor().value).toBe('x    ')
+    expect(document.activeElement).toBe(editor())
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(server.calls.some((c) => c.init?.method === 'POST')).toBe(true))
+  })
+
+  it('does not submit an empty editor', async () => {
+    const user = userEvent.setup()
+    await renderPage()
+    await screen.findByRole('combobox')
+    await user.clear(editor())
+    expect((screen.getByRole('button', { name: 'Submit' }) as HTMLButtonElement).disabled).toBe(true)
+    await user.keyboard('{Control>}{Enter}{/Control}')
+    expect(server.calls.some((c) => c.init?.method === 'POST')).toBe(false)
+  })
+
+  it('links external problems out instead of showing an editor', async () => {
+    server.handle = routes({
+      ...problem,
+      origin: 'external',
+      judgeable: false,
+      statement: null,
+      externalUrl: 'https://leetcode.com/problems/two-sum/',
+      sourceLabel: 'LeetCode 1',
+      samples: [],
+      languages: [],
+    })
+    await renderPage()
+    const link = await screen.findByRole('link', { name: /LeetCode 1/ })
+    expect(link.getAttribute('href')).toBe('https://leetcode.com/problems/two-sum/')
+    expect(link.getAttribute('rel')).toContain('noopener')
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('reports a missing problem', async () => {
+    server.handle = () => {
+      throw new ApiError(404, 'problem not found')
+    }
+    await renderPage('nope')
+    expect((await screen.findByRole('alert')).textContent).toBe('problem not found')
+  })
+})

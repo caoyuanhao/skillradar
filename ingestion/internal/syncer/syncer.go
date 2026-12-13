@@ -15,8 +15,16 @@ import (
 	"skillradar/ingestion/internal/store"
 )
 
+// Store is the part of *store.Store the syncer uses.
+type Store interface {
+	ApplySync(ctx context.Context, c store.Company, trigger string, started time.Time, fetched []diff.Fetched,
+		opts diff.Options) (store.SyncStats, error)
+	JobRef(ctx context.Context, id int64) (store.Company, string, error)
+	ApplyJobRefresh(ctx context.Context, jobID int64, fetched *diff.Fetched) (store.SyncStats, error)
+}
+
 type Syncer struct {
-	Store      *store.Store
+	Store      Store
 	Connectors connector.Registry
 	Options    diff.Options
 	Log        *slog.Logger

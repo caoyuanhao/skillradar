@@ -126,10 +126,10 @@ public class ProblemService {
         int s = Math.clamp(size, 1, 100);
         int pg = Math.max(page, 0);
         params.put("limit", s);
-        params.put("offset", pg * s);
+        params.put("offset", (long) pg * s); // long: page * size can overflow an int
         // Practice problems first, then by difficulty and title.
         List<Summary> items = db.sql(outer + " " + """
-                        ORDER BY judgeable DESC, array_position(ARRAY['easy','medium','hard'], difficulty), title
+                        ORDER BY judgeable DESC, array_position(ARRAY['easy','medium','hard'], difficulty), title, id
                         LIMIT :limit OFFSET :offset""")
                 .params(params).query(ProblemService::summary).list();
         return new Page(items, total, pg, s);

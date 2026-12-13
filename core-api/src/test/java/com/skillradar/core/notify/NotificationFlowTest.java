@@ -138,4 +138,19 @@ class NotificationFlowTest extends IntegrationTest {
                 .contains("\"company\":\"Acme Robotics\""));
         mvc.perform(get("/api/v1/notifications/stream")).andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void consumesTheIngestionContract() throws Exception {
+        // docs/events/jobs.changed.v1.json is what ingestion publishes (checked by its Go tests).
+        String contract = java.nio.file.Files.readString(java.nio.file.Path.of("..", "docs", "events", "jobs.changed.v1.json"))
+                .replace("0b8f3c52-7a1e-4d5b-9f61-2c4e8a9d7b10", UUID.randomUUID().toString());
+        assertThat(notifications.handleRaw(contract)).isPositive(); // earlier tests' watchers of job 10 count too
+        assertThat(mine(watcher)).hasSize(1);
+        assertThat(mine(applicant)).hasSize(1); // watches and applied: still one notification
+        assertThat(mine(fan)).isEmpty();
+        assertThat((String) JsonPath.read(json(watcher, "/api/v1/notifications"), "$[0].type")).isEqualTo("job_updated");
+        assertThat((String) JsonPath.read(json(watcher, "/api/v1/notifications"), "$[0].company")).isEqualTo("Acme Robotics");
+        // The same event again (Kafka redelivery) changes nothing.
+        assertThat(notifications.handleRaw(contract)).isZero();
+    }
 }

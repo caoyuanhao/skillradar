@@ -1,0 +1,9 @@
+{
+  "event_id": "5d0c7e2a-1b3f-4a8e-b6c9-7f2d1e0a9b34",
+  "type": "judge.requested",
+  "version": 1,
+  "occurred_at": "2026-12-12T03:31:15.767Z",
+  "payload": {
+    "submission_id": 7
+  }
+}

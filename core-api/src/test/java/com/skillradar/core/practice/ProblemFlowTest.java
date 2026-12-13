@@ -146,4 +146,95 @@ class ProblemFlowTest extends IntegrationTest {
         Map<String, Object> heap = tags.stream().filter(t -> "heap".equals(t.get("slug"))).findFirst().orElseThrow();
         assertThat((Integer) heap.get("problems")).isGreaterThanOrEqualTo(1);
     }
+
+    private int status(String url, String token) throws Exception {
+        return call(get(url), token).getResponse().getStatus();
+    }
+
+    @Test
+    void rejectsBadFiltersAndClampsPaging() throws Exception {
+        assertThat(status("/api/v1/problems?kind=forum", null)).isEqualTo(400);
+        String token = signUp();
+        assertThat(status("/api/v1/problems?status=mastered", token)).isEqualTo(400);
+        // Without a user there is no progress to filter on: ignored, not an error.
+        assertThat(status("/api/v1/problems?status=mastered", null)).isEqualTo(200);
+
+        // Absurd page numbers must not overflow the offset into an SQL error.
+        MvcResult far = call(get("/api/v1/problems?page=2147483647&size=100"), null);
+        assertThat(far.getResponse().getStatus()).isEqualTo(200);
+        assertThat((List<?>) read(far, "$.items")).isEmpty();
+
+        MvcResult neg = call(get("/api/v1/problems?q=" + marker + "&page=-5&size=0"), null);
+        assertThat((Integer) read(neg, "$.page")).isZero();
+        assertThat((Integer) read(neg, "$.size")).isEqualTo(1);
+        assertThat((List<?>) read(neg, "$.items")).hasSize(1);
+        assertThat((Integer) read(call(get("/api/v1/problems?size=100000"), null), "$.size")).isEqualTo(100);
+        assertThat(status("/api/v1/problems?page=abc", null)).isEqualTo(400);
+    }
+
+    @Test
+    void pagesDoNotOverlapOrSkip() throws Exception {
+        // Same difficulty and title prefix: the order must still be total.
+        for (int i = 0; i < 5; i++) {
+            problemSlug(marker + "-same-" + i, marker + " Same");
+        }
+        java.util.Set<Object> seen = new java.util.HashSet<>();
+        int total = 0;
+        for (int page = 0; page < 8; page++) {
+            List<Map<String, Object>> items = read(
+                    call(get("/api/v1/problems?q=" + marker + "&size=1&page=" + page), null), "$.items");
+            total += items.size();
+            items.forEach(m -> seen.add(m.get("id")));
+        }
+        assertThat(total).isEqualTo(8);
+        assertThat(seen).hasSize(8);
+    }
+
+    private long problemSlug(String slug, String title) {
+        return jdbc.sql("""
+                        INSERT INTO practice.problems (slug, title, statement, difficulty, tags, origin, status, checker)
+                        VALUES (?, ?, 'x', 'easy', '{}', 'manual', 'published', '{}') RETURNING id""")
+                .params(slug, title).query(Long.class).single();
+    }
+
+    private List<Object> search(String q) throws Exception {
+        MvcResult r = call(get("/api/v1/problems").param("q", q), null);
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        List<Map<String, Object>> items = read(r, "$.items");
+        return items.stream().map(m -> m.get("title")).toList();
+    }
+
+    @Test
+    void searchTreatsWildcardsLiterallyAndIgnoresCase() throws Exception {
+        problemSlug(marker + "-pct", marker + " 50% off");
+        problemSlug(marker + "-us", marker + " snake_case");
+        // '%' and '_' are literal characters, not patterns
+        assertThat(search(marker + " 50% off")).containsExactly(marker + " 50% off");
+        assertThat(search(marker + "%")).isEmpty();
+        assertThat(search(marker + " snake_c")).containsExactly(marker + " snake_case");
+        assertThat(search(marker + " snake_")).hasSize(1);
+        assertThat(search(marker + "_")).isEmpty();
+        assertThat(search(marker + "\\")).isEmpty();
+        // case-insensitive, also on the slug; surrounding spaces ignored
+        assertThat(search("  " + marker.toUpperCase() + " ALPHA ")).containsExactly(marker + " Alpha");
+        assertThat(search(marker + "-us")).hasSize(1);
+    }
+
+    @Test
+    void detailShowsOnlyMyOwnSubmissions() throws Exception {
+        String me = signUp();
+        long other = jdbc.sql("SELECT max(id) FROM core.users").query(Long.class).single();
+        String mine = signUp();
+        long myId = jdbc.sql("SELECT max(id) FROM core.users").query(Long.class).single();
+        jdbc.sql("INSERT INTO practice.submissions (user_id, problem_id, language, source, status, verdict) VALUES (?, ?, 'cpp', 'theirs', 'done', 'AC')")
+                .params(other, easy).update();
+        jdbc.sql("INSERT INTO practice.submissions (user_id, problem_id, language, source, status, verdict) VALUES (?, ?, 'cpp', 'mine', 'done', 'WA')")
+                .params(myId, easy).update();
+        MvcResult d = call(get("/api/v1/problems/" + marker + "-alpha"), mine);
+        assertThat((List<?>) read(d, "$.recentSubmissions")).hasSize(1);
+        assertThat((String) read(d, "$.status")).isEqualTo("attempted");
+        assertThat(d.getResponse().getContentAsString()).doesNotContain("theirs", "\"source\"");
+        assertThat((String) read(call(get("/api/v1/problems/" + marker + "-alpha"), me), "$.status")).isEqualTo("solved");
+        assertThat((List<?>) read(call(get("/api/v1/problems/" + marker + "-alpha"), null), "$.recentSubmissions")).isEmpty();
+    }
 }

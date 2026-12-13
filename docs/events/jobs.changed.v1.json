@@ -1,0 +1,20 @@
+{
+  "event_id": "0b8f3c52-7a1e-4d5b-9f61-2c4e8a9d7b10",
+  "type": "job.updated",
+  "version": 1,
+  "occurred_at": "2026-12-11T08:30:00Z",
+  "payload": {
+    "job_id": 10,
+    "company_id": 1,
+    "company": "Acme Robotics",
+    "ats": "greenhouse",
+    "external_id": "4012345",
+    "title": "Software Engineer, New Grad",
+    "location": "Boston, MA",
+    "url": "https://boards.greenhouse.io/acme/jobs/4012345",
+    "status": "OPEN",
+    "version": 2,
+    "content_hash": "9c56cc51b374c3ba189210d5b6d4bf57790d351c96c47c02190ecf1e430635ab",
+    "content_changed": true
+  }
+}

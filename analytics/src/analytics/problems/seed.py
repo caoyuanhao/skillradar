@@ -15,7 +15,9 @@ problem is published, three checks must agree:
   2. solution.cpp, judged by the real sandbox (judge POST /v1/run), is
      accepted on every test: two independent implementations agree;
   3. the reference uses at most half the time limit, so the limit leaves
-     room for other correct solutions.
+     room for other correct solutions;
+  4. gen.solve itself, submitted as a Python program, is accepted within half
+     the Python limit, so the problem is fair to Python users too.
 
 Tests are rewritten only when their hash changes. external.yaml lists
 problems on other sites: number, title, tags and link only.
@@ -140,12 +142,20 @@ def build(directory: Path, known_tags: set[str]) -> Problem:
     return problem
 
 
-def verify(problem: Problem, judge_url: str) -> dict:
-    """Judges the reference solution on every test in the real sandbox."""
-    assert problem.solution is not None
+# Mirrors judge/internal/sandbox/languages.go: Python gets 5x the C++ limit.
+PYTHON_FACTOR = 5
+
+
+def python_reference(directory: Path) -> str:
+    """gen.py as a stdin/stdout program: what a Python user would submit."""
+    gen = (directory / "gen.py").read_text(encoding="utf-8")
+    return gen + "\n\nimport sys\nsys.stdout.write(solve(sys.stdin.read()))\n"
+
+
+def _judge(problem: Problem, judge_url: str, language: str, source: str) -> dict:
     body = {
-        "language": LANGUAGE_BY_SUFFIX[problem.solution.suffix],
-        "source": problem.solution.read_text(encoding="utf-8"),
+        "language": language,
+        "source": source,
         "tests": [{"input": t.input, "expected": t.expected} for t in problem.tests],
         "timeLimitMillis": problem.time_limit_ms,
         "memoryLimitMB": problem.memory_limit_mb,
@@ -159,20 +169,43 @@ def verify(problem: Problem, judge_url: str) -> dict:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=600) as resp:
-            res = json.load(resp)
+        with urllib.request.urlopen(req, timeout=900) as resp:
+            return json.load(resp)
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")
         raise ProblemError(f"{problem.slug}: judge said {e.code}: {detail}") from e
+    except urllib.error.URLError as e:
+        raise ProblemError(f"{problem.slug}: judge unreachable at {judge_url}: {e.reason}") from e
+
+
+def _require_ac(problem: Problem, res: dict, who: str, limit_ms: int) -> None:
     if res["verdict"] != "AC":
         failed = [t for t in res["tests"] if t["verdict"] != "AC"]
         detail = res.get("compileOutput") or res.get("message") or failed[:3]
-        raise ProblemError(f"{problem.slug}: reference solution got {res['verdict']}: {detail}")
-    if res["timeMillis"] * 2 > problem.time_limit_ms:
+        raise ProblemError(f"{problem.slug}: {who} got {res['verdict']}: {detail}")
+    if res["timeMillis"] * 2 > limit_ms:
         raise ProblemError(
-            f"{problem.slug}: reference needs {res['timeMillis']} ms, over half the "
-            f"{problem.time_limit_ms} ms limit; raise the limit or speed it up"
+            f"{problem.slug}: {who} needs {res['timeMillis']} ms, over half the "
+            f"{limit_ms} ms limit; raise the limit or speed it up"
         )
+
+
+def verify(problem: Problem, judge_url: str) -> dict:
+    """Judges both reference solutions on every test in the real sandbox.
+
+    Returns the C++ result with the Python one under "python".
+    """
+    assert problem.solution is not None
+    res = _judge(
+        problem,
+        judge_url,
+        LANGUAGE_BY_SUFFIX[problem.solution.suffix],
+        problem.solution.read_text(encoding="utf-8"),
+    )
+    _require_ac(problem, res, "reference solution", problem.time_limit_ms)
+    py = _judge(problem, judge_url, "python", python_reference(problem.solution.parent))
+    _require_ac(problem, py, "Python reference (gen.solve)", problem.time_limit_ms * PYTHON_FACTOR)
+    res["python"] = py
     return res
 
 
@@ -181,9 +214,15 @@ def upsert(conn: psycopg.Connection, p: Problem) -> str:
         "SELECT id, tests_hash FROM practice.problems WHERE slug = %s", (p.slug,)
     ).fetchone()
     params = {
-        "slug": p.slug, "title": p.title, "statement": p.statement, "difficulty": p.difficulty,
-        "tags": p.tags, "tl": p.time_limit_ms, "ml": p.memory_limit_mb,
-        "checker": json.dumps(p.checker), "hash": p.tests_hash,
+        "slug": p.slug,
+        "title": p.title,
+        "statement": p.statement,
+        "difficulty": p.difficulty,
+        "tags": p.tags,
+        "tl": p.time_limit_ms,
+        "ml": p.memory_limit_mb,
+        "checker": json.dumps(p.checker),
+        "hash": p.tests_hash,
     }
     if row is None:
         pid = conn.execute(
@@ -230,10 +269,16 @@ def load_external(path: Path, known_tags: set[str]) -> list[dict]:
         if slug in seen:
             raise ProblemError(f"external {e['slug']}: listed twice")
         seen.add(slug)
-        out.append({
-            "slug": slug, "title": e["title"], "difficulty": e["difficulty"], "tags": e["tags"],
-            "url": doc["url"].format(slug=e["slug"]), "label": f"{doc['source']} {e['number']}",
-        })
+        out.append(
+            {
+                "slug": slug,
+                "title": e["title"],
+                "difficulty": e["difficulty"],
+                "tags": e["tags"],
+                "url": doc["url"].format(slug=e["slug"]),
+                "label": f"{doc['source']} {e['number']}",
+            }
+        )
     return out
 
 
@@ -256,8 +301,12 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--dir", type=Path, default=DEFAULT_DIR)
-    ap.add_argument("--db", default=os.environ.get(
-        "DATABASE_URL", "postgresql://skillradar:skillradar@localhost:5432/skillradar"))
+    ap.add_argument(
+        "--db",
+        default=os.environ.get(
+            "DATABASE_URL", "postgresql://skillradar:skillradar@localhost:5432/skillradar"
+        ),
+    )
     ap.add_argument("--judge", default=os.environ.get("JUDGE_URL", "http://localhost:8082"))
     ap.add_argument("--only", action="append", help="seed only this problem slug (repeatable)")
     ap.add_argument("--skip-verify", action="store_true", help="do not judge reference solutions")
@@ -276,12 +325,18 @@ def main(argv: list[str] | None = None) -> int:
                 note = ""
                 if not args.skip_verify:
                     res = verify(p, args.judge)
-                    note = f", reference {res['timeMillis']} ms / {p.time_limit_ms} ms"
+                    note = (
+                        f", reference {res['timeMillis']} ms / {p.time_limit_ms} ms,"
+                        f" Python {res['python']['timeMillis']} ms /"
+                        f" {p.time_limit_ms * PYTHON_FACTOR} ms"
+                    )
                 action = upsert(conn, p)
                 conn.commit()
                 size = sum(len(t.input) + len(t.expected) for t in p.tests) / 1e6
-                print(f"ok    {p.slug}: {len(p.tests)} tests ({size:.1f} MB), {action}{note}"
-                      f" [{time.monotonic() - start:.1f}s]")
+                print(
+                    f"ok    {p.slug}: {len(p.tests)} tests ({size:.1f} MB), {action}{note}"
+                    f" [{time.monotonic() - start:.1f}s]"
+                )
             except ProblemError as e:
                 conn.rollback()
                 failures += 1

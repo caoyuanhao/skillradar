@@ -54,18 +54,23 @@ public class JudgeQueue {
         }
     }
 
-    private void send(long submissionId) {
-        if (!enabled) {
-            return;
-        }
+    /** The judge.requested message (docs/events/judge.requested.v1.json). */
+    static String message(long submissionId) {
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("event_id", UUID.randomUUID().toString());
         envelope.put("type", "judge.requested");
         envelope.put("version", 1);
         envelope.put("occurred_at", Instant.now().toString());
         envelope.put("payload", Map.of("submission_id", submissionId));
+        return JSON.writeValueAsString(envelope);
+    }
+
+    private void send(long submissionId) {
+        if (!enabled) {
+            return;
+        }
         try {
-            kafka.getObject().send(topic, Long.toString(submissionId), JSON.writeValueAsString(envelope))
+            kafka.getObject().send(topic, Long.toString(submissionId), message(submissionId))
                     .whenComplete((r, e) -> {
                         if (e != null) {
                             log.warn("judge request for submission {} not sent ({}); the judge sweeper will pick it up",

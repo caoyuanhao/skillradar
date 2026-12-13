@@ -241,21 +241,17 @@ func execute(c protocol.Command, input []byte, combine bool) result {
 		r.signal = signalName(ws.Signal())
 	}
 
-	switch {
-	case overflow.Load():
-		r.status = protocol.StatusOLE
-	case timedOut.Load(),
-		c.CPUMillis > 0 && r.cpu.Milliseconds() > c.CPUMillis,
-		ws.Signaled() && ws.Signal() == syscall.SIGXCPU:
-		r.status = protocol.StatusTLE
-	case oomKills() > oomBefore,
-		c.MemoryKB > 0 && r.maxRSSKB > c.MemoryKB:
-		r.status = protocol.StatusMLE
-	case ws.Signaled() || r.exitCode != 0:
-		r.status = protocol.StatusRE
-	default:
-		r.status = protocol.StatusOK
-	}
+	r.status = status(outcome{
+		outputOverflow: overflow.Load(),
+		timedOut:       timedOut.Load(),
+		cpuMillis:      r.cpu.Milliseconds(),
+		cpuLimitMillis: c.CPUMillis,
+		sigxcpu:        ws.Signaled() && ws.Signal() == syscall.SIGXCPU,
+		oomKilled:      oomKills() > oomBefore,
+		maxRSSKB:       r.maxRSSKB,
+		memLimitKB:     c.MemoryKB,
+		crashed:        ws.Signaled() || r.exitCode != 0,
+	})
 	return r
 }
 

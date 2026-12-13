@@ -5,6 +5,7 @@ package checker
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -111,7 +112,15 @@ func normLines(s string) []string {
 	return lines
 }
 
+// decimal is plain decimal notation. strconv.ParseFloat also accepts hex
+// floats ("0x1p-2"), digit separators ("1_000") and "inf"/"nan", none of
+// which a correct program prints.
+var decimal = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+
 func floatEqual(a, b string, eps float64) bool {
+	if !decimal.MatchString(a) || !decimal.MatchString(b) {
+		return false
+	}
 	x, err1 := strconv.ParseFloat(a, 64)
 	y, err2 := strconv.ParseFloat(b, 64)
 	if err1 != nil || err2 != nil || math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {

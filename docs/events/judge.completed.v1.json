@@ -1,0 +1,14 @@
+{
+  "event_id": "c3a9e1f4-6b2d-4e7a-8f05-9d1b2c3e4a56",
+  "type": "judge.completed",
+  "version": 1,
+  "occurred_at": "2026-12-12T03:31:24.849Z",
+  "payload": {
+    "submission_id": 7,
+    "user_id": 3,
+    "problem_id": 9,
+    "verdict": "AC",
+    "passed": 12,
+    "total": 12
+  }
+}

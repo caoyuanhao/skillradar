@@ -193,8 +193,72 @@ class SubmissionFlowTest extends IntegrationTest {
         Thread.sleep(300);
         assertThat(theirs.getResponse().getContentAsString()).doesNotContain("event:submission");
 
+        // The judge's actual message shape (docs/events) is accepted.
+        String contract = java.nio.file.Files.readString(java.nio.file.Path.of("..", "docs", "events", "judge.completed.v1.json"));
+        assertThat(results.handleRaw(contract)).isTrue();
         assertThat(results.handleRaw("{not json")).isFalse();
         assertThat(results.handleRaw("{\"type\":\"judge.requested\",\"payload\":{\"submission_id\":1}}")).isFalse();
         assertThat(results.handleRaw("{\"type\":\"judge.completed\",\"payload\":{}}")).isFalse();
+    }
+
+    @Test
+    void concurrentSubmitsCannotExceedThePendingLimit() throws Exception {
+        long p = problem("manual", "published", 1);
+        int threads = 8;
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<Integer>> codes = new java.util.ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            codes.add(pool.submit(() -> {
+                start.await();
+                return submit(p, "python", "print(3)").getResponse().getStatus();
+            }));
+        }
+        start.countDown();
+        List<Integer> got = new java.util.ArrayList<>();
+        for (var f : codes) {
+            got.add(f.get(30, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        pool.shutdown();
+        assertThat(got).filteredOn(c -> c == 202).hasSize(3);
+        assertThat(got).filteredOn(c -> c == 429).hasSize(threads - 3);
+        assertThat(jdbc.sql("SELECT count(*) FROM practice.submissions WHERE problem_id = ?").param(p)
+                .query(Integer.class).single()).isEqualTo(3);
+    }
+
+    @Test
+    void sourceLimitCountsBytesNotCharacters() throws Exception {
+        long p = problem("manual", "published", 1);
+        assertThat(submit(p, "cpp", "x".repeat(64 * 1024)).getResponse().getStatus()).isEqualTo(202);
+        // 2 bytes each in UTF-8: 32K + 1 characters are over 64 KB
+        assertThat(submit(p, "python", "#" + "é".repeat(32 * 1024)).getResponse().getStatus()).isEqualTo(400);
+        // Non-ASCII source within the limit round-trips intact.
+        MvcResult ok = submit(p, "python", "print('héllo, 世界')");
+        assertThat(ok.getResponse().getStatus()).isEqualTo(202);
+        int id = read(ok, "$.id");
+        assertThat((String) read(as(token, get("/api/v1/submissions/" + id)), "$.source")).isEqualTo("print('héllo, 世界')");
+    }
+
+    @Test
+    void malformedRequestsAreRejected() throws Exception {
+        assertThat(as(token, post("/api/v1/submissions").contentType(MediaType.APPLICATION_JSON).content("{not json"))
+                .getResponse().getStatus()).isEqualTo(400);
+        assertThat(as(token, post("/api/v1/submissions").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"language\":\"cpp\",\"source\":\"x\"}")).getResponse().getStatus()).isEqualTo(400);
+        assertThat(as(token, get("/api/v1/submissions/abc")).getResponse().getStatus()).isEqualTo(400);
+        assertThat(as(token, get("/api/v1/submissions?limit=100000")).getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void deletingTheAccountDeletesItsSubmissions() throws Exception {
+        long p = problem("manual", "published", 1);
+        submit(p, "python", "print(3)");
+        long user = jdbc.sql("SELECT user_id FROM practice.submissions WHERE problem_id = ?").param(p)
+                .query(Long.class).single();
+        MvcResult r = as(token, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/me")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"correct horse battery\"}"));
+        assertThat(r.getResponse().getStatus()).isEqualTo(204);
+        assertThat(jdbc.sql("SELECT count(*) FROM practice.submissions WHERE user_id = ?").param(user)
+                .query(Integer.class).single()).isZero();
     }
 }

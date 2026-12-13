@@ -290,7 +290,7 @@ type Connector interface {
 **实现情况（P5.3 题库）**：
 - 标签：`practice.tags` 26 个题型（扁平列表，未用 parent_id；P7 掌握度按此统计）。
 - 自建题 12 道（`data/problems/<slug>/`）：题面、手算样例、`gen.py`（固定种子的测试生成器 + Python 参考解）、`solution.cpp`（独立实现的 C++ 参考解，多处刻意换算法：multiset vs 单调队列、order-statistics 树 vs 双堆、有序集合 vs 堆）。测试不入 git，由种子工具生成。
-- 种子工具 `analytics.problems.seed` 的发布门槛：Python 参考解复现手算样例；C++ 参考解在真实沙箱中通过全部用例（两种独立实现互相对拍）；参考解用时不超过时限一半。测试按哈希判断是否变化，未变则不重写。即 6e 生成流水线 ③④ 步的手工题版本，P6 可直接复用。
+- 种子工具 `analytics.problems.seed` 的发布门槛：Python 参考解复现手算样例；C++ 参考解在真实沙箱中通过全部用例（两种独立实现互相对拍）；参考解用时不超过时限一半；Python 参考解作为普通 Python 提交在 Python 时限一半内通过（保证题目对 Python 用户公平）。测试按哈希判断是否变化，未变则不重写。即 6e 生成流水线 ③④ 步的手工题版本，P6 可直接复用。
 - 外部题 48 道：只存题号、标题、难度、标签、链接（`origin = external`，`source_label` 如 "LeetCode 200"），不存题面与用例，不可在本站提交。
 - 接口公开（游客可浏览），登录后附带个人进度（solved / attempted）；题目详情只返回样例与隐藏用例数量，不返回隐藏用例。
 - 测试数据控制在每题约 10 MB 以内（判题时整题用例经 stdin 传入沙箱，judge 内存上限 256 MB）。
@@ -461,9 +461,9 @@ stories(id, user_id, title, situation, task, action, result, themes[], value_tag
 |---|---|
 | 单元测试 | JUnit 5、pytest、Go testing、Vitest |
 | 集成测试 | Testcontainers（Postgres、Kafka、Redis） |
-| 契约 | OpenAPI 定义 + 生成客户端 |
-| 端到端 | Playwright（关键流程） |
-| 算法正确性 | Aho-Corasick、Elo、SM-2、排程算法的性质测试（property-based） |
+| 契约 | Kafka 事件：`docs/events` 每种事件一份示例，生产方与消费方（Go / Java）的测试读同一文件；HTTP：OpenAPI 定义 + 生成客户端（未做） |
+| 端到端 | `scripts/e2e_practice.py`（经 nginx 的做题全流程：三语言 AC 与 WA/TLE/CE/RE/MLE，轮询与 SSE 双重核对）；Playwright（关键流程，未做） |
+| 算法正确性 | Aho-Corasick 与暴力对拍；判题 checker 的 fuzz 测试（自身比较必 AC、对称、失败原因不泄露期望输出）；Elo、SM-2、排程算法的性质测试（待做） |
 | ML/LLM 评估 | 技能抽取 P/R/F1；题目生成通过率；评分一致性与人工相关性；周报数字校验 |
 | 压测 | k6：判题吞吐、趋势查询 p95 |
 | 观测 | OpenTelemetry 全链路追踪；Prometheus 指标（同步成功率、队列积压、判题延迟、LLM token / 成本）；Grafana 面板；告警 |

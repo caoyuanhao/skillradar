@@ -76,9 +76,12 @@ skillradar:
     bucket: ${S3_PRIVATE_BUCKET:skillradar-private}
     access-key: ${S3_ACCESS_KEY:skillradar}
     secret-key: ${S3_SECRET_KEY:skillradar}
-  # Judge queue (P5): new submissions are announced on this topic.
+  # Judge queue (P5): new submissions are announced on `topic`; finished ones
+  # come back on `results-topic` and are pushed to the owner's SSE stream.
   judge:
     topic: judge.requests
+    results-topic: judge.results
+    results-group: core-api-judge-results
     kafka-enabled: ${JUDGE_KAFKA_ENABLED:true}
     submissions-per-minute: 10
     max-pending: 3

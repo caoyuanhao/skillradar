@@ -3,11 +3,14 @@ package com.skillradar.core.practice;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +27,9 @@ class SubmissionFlowTest extends IntegrationTest {
 
     @Autowired
     JdbcClient jdbc;
+
+    @Autowired
+    JudgeResultsListener results;
 
     String token;
 
@@ -151,5 +157,44 @@ class SubmissionFlowTest extends IntegrationTest {
     @Test
     void requiresSignIn() throws Exception {
         assertThat(mvc.perform(get("/api/v1/submissions")).andReturn().getResponse().getStatus()).isEqualTo(401);
+    }
+
+    private static String completed(long submission, long user) {
+        return """
+                {"event_id":"%s","type":"judge.completed","version":1,"occurred_at":"2026-12-12T00:00:00Z",
+                 "payload":{"submission_id":%d,"user_id":%d,"problem_id":1,"verdict":"AC","passed":2,"total":2}}"""
+                .formatted(UUID.randomUUID(), submission, user);
+    }
+
+    @Test
+    void finishedSubmissionIsPushedToItsOwnerOnly() throws Exception {
+        long p = problem("manual", "published", 2);
+        long id = ((Number) read(submit(p, "python", "print(3)"), "$.id")).longValue();
+        long owner = jdbc.sql("SELECT user_id FROM practice.submissions WHERE id = ?").param(id).query(Long.class).single();
+        String other = signUp();
+        long otherId = jdbc.sql("SELECT max(id) FROM core.users").query(Long.class).single();
+
+        MvcResult mine = mvc.perform(get("/api/v1/notifications/stream").header("Authorization", "Bearer " + token))
+                .andExpect(request().asyncStarted()).andReturn();
+        MvcResult theirs = mvc.perform(get("/api/v1/notifications/stream").header("Authorization", "Bearer " + other))
+                .andExpect(request().asyncStarted()).andReturn();
+
+        finish(id, "AC");
+        // an event naming the wrong user loads nothing: the row is read scoped to that user
+        assertThat(results.handleRaw(completed(id, otherId))).isTrue();
+        assertThat(results.handleRaw(completed(id, owner))).isTrue();
+
+        Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(mine.getResponse().getContentAsString())
+                        .contains("event:submission")
+                        .contains("\"id\":" + id)
+                        .contains("\"verdict\":\"AC\"")
+                        .doesNotContain("\"source\""));
+        Thread.sleep(300);
+        assertThat(theirs.getResponse().getContentAsString()).doesNotContain("event:submission");
+
+        assertThat(results.handleRaw("{not json")).isFalse();
+        assertThat(results.handleRaw("{\"type\":\"judge.requested\",\"payload\":{\"submission_id\":1}}")).isFalse();
+        assertThat(results.handleRaw("{\"type\":\"judge.completed\",\"payload\":{}}")).isFalse();
     }
 }

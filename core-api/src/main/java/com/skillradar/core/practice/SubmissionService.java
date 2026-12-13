@@ -114,9 +114,14 @@ public class SubmissionService {
                         VALUES (?, ?, ?, ?) RETURNING id""")
                 .params(userId, problemId, language, source).query(Long.class).single();
         queue.enqueueAfterCommit(id);
-        return get(userId, id).map(d -> new Summary(d.id(), d.problemId(), d.problemSlug(), d.problemTitle(),
-                d.language(), d.status(), d.verdict(), d.passed(), d.total(), d.timeMs(), d.memoryKb(),
-                d.createdAt(), d.finishedAt())).orElseThrow();
+        return summary(userId, id).orElseThrow();
+    }
+
+    public Optional<Summary> summary(long userId, long id) {
+        return db.sql("SELECT " + COLUMNS + """
+                         FROM practice.submissions s JOIN practice.problems p ON p.id = s.problem_id
+                        WHERE s.id = ? AND s.user_id = ?""")
+                .params(id, userId).query(Summary.class).optional();
     }
 
     public Optional<Detail> get(long userId, long id) {

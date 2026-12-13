@@ -3,6 +3,7 @@ package com.skillradar.core.notify;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -36,12 +37,25 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * browser is connected to. If Redis is unavailable the announcement is
  * delivered locally only. The database stays the source of truth: clients
  * that miss a push see the notification on their next fetch.
+ *
+ * <p>Other features push their own events over the same stream (see
+ * {@link #register}): only the event name and a row id travel over Redis,
+ * and each instance loads the row itself, scoped to the user.
  */
 @Component
 public class NotificationHub {
 
     private static final Logger log = LoggerFactory.getLogger(NotificationHub.class);
     static final String CHANNEL = "core-api:notifications";
+    static final String EVENTS = "core-api:user-events";
+
+    /** Loads what an event carries, for that user only; empty if it is not theirs (or gone). */
+    @FunctionalInterface
+    public interface Loader {
+        Optional<?> load(long userId, long id);
+    }
+
+    private final Map<String, Loader> loaders = new ConcurrentHashMap<>();
     static final Duration HEARTBEAT = Duration.ofSeconds(25);
 
     private final Map<Long, Set<SseEmitter>> emitters = new ConcurrentHashMap<>();
@@ -67,6 +81,8 @@ public class NotificationHub {
             c.setConnectionFactory(cf);
             c.addMessageListener((message, pattern) -> hub.onAnnouncement(new String(message.getBody())),
                     new ChannelTopic(CHANNEL));
+            c.addMessageListener((message, pattern) -> hub.onEvent(new String(message.getBody())),
+                    new ChannelTopic(EVENTS));
             return c;
         }
     }
@@ -109,6 +125,46 @@ public class NotificationHub {
             log.warn("redis unavailable, delivering notification {} locally only: {}", id, e.toString());
             deliver(userId, id);
         }
+    }
+
+    /** Registers an SSE event type; {@code event} is its SSE event name (lower-case letters, digits, '-'). */
+    public void register(String event, Loader loader) {
+        if (!event.matches("[a-z0-9-]+")) {
+            throw new IllegalArgumentException("bad event name " + event);
+        }
+        loaders.put(event, loader);
+    }
+
+    /** Pushes a registered event about row {@code id} to the user's connections on every instance. */
+    public void publishEvent(String event, long userId, long id) {
+        if (!loaders.containsKey(event)) {
+            throw new IllegalArgumentException("unregistered event " + event);
+        }
+        try {
+            redis.convertAndSend(EVENTS, event + ":" + userId + ":" + id);
+        } catch (RuntimeException e) {
+            log.warn("redis unavailable, delivering {} {} locally only: {}", event, id, e.toString());
+            deliverEvent(event, userId, id);
+        }
+    }
+
+    void onEvent(String message) {
+        String[] parts = message.split(":");
+        try {
+            deliverEvent(parts[0], Long.parseLong(parts[1]), Long.parseLong(parts[2]));
+        } catch (RuntimeException e) {
+            log.warn("bad user event {}: {}", message, e.toString());
+        }
+    }
+
+    void deliverEvent(String event, long userId, long id) {
+        Set<SseEmitter> set = emitters.get(userId);
+        Loader loader = loaders.get(event);
+        if (set == null || set.isEmpty() || loader == null) {
+            return;
+        }
+        loader.load(userId, id).ifPresent(data -> set.forEach(e -> send(userId, e,
+                SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON))));
     }
 
     void onAnnouncement(String message) {

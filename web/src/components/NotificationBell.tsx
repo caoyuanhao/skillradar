@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { type Notification, useMarkRead, useNotifications } from '../api/me'
+import { emitLive } from '../auth/live'
 import { stream } from '../auth/sse'
 
 const VERB: Record<Notification['type'], string> = {
@@ -35,6 +36,7 @@ export function NotificationBell() {
     void stream(
       '/api/v1/notifications/stream',
       (e) => {
+        emitLive(e)
         if (e.event === 'ready') setUnread((JSON.parse(e.data) as { unread: number }).unread)
         if (e.event === 'notification') {
           setUnread((u) => u + 1)

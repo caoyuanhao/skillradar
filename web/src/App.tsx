@@ -17,6 +17,8 @@ const PrioritiesPage = lazy(() => import('./pages/PrioritiesPage'))
 const BoardPage = lazy(() => import('./pages/BoardPage'))
 const WatchlistPage = lazy(() => import('./pages/WatchlistPage'))
 const DiffPage = lazy(() => import('./pages/DiffPage'))
+const ProblemsPage = lazy(() => import('./pages/ProblemsPage'))
+const ProblemPage = lazy(() => import('./pages/ProblemPage'))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -27,6 +29,7 @@ const MARKET = [
   ['/growth', 'Growth'],
   ['/network', 'Co-occurrence'],
   ['/companies', 'Companies'],
+  ['/practice', 'Practice'],
 ] as const
 
 const MINE = [
@@ -76,6 +79,8 @@ export default function App() {
                 <Route path="/network" element={<NetworkPage />} />
                 <Route path="/companies" element={<CompaniesPage />} />
                 <Route path="/companies/:id" element={<CompanyPage />} />
+                <Route path="/practice" element={<ProblemsPage />} />
+                <Route path="/practice/:slug" element={<ProblemPage />} />
                 <Route path="/status" element={<StatusPage />} />
                 <Route path="/login" element={<AuthPage mode="login" />} />
                 <Route path="/register" element={<AuthPage mode="register" />} />

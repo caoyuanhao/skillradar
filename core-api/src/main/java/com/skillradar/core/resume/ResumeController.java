@@ -33,6 +33,8 @@ import com.skillradar.core.resume.UserSkillRepository.UserSkill;
 @RequestMapping("/api/v1")
 public class ResumeController {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ResumeController.class);
+
     public record ResumeView(long id, String filename, int sizeBytes, java.time.Instant createdAt) {
         static ResumeView of(ResumeRow r) {
             return new ResumeView(r.id(), r.filename(), r.sizeBytes(), r.createdAt());
@@ -140,6 +142,7 @@ public class ResumeController {
 
     @ExceptionHandler({SkillDetector.Unavailable.class, ObjectStore.Unavailable.class})
     ProblemDetail dependencyDown(RuntimeException e) {
+        log.warn("{}: {}", e.getMessage(), e.getCause() == null ? "" : e.getCause().toString());
         ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
         p.setTitle("Try again later");
         return p;

@@ -280,6 +280,13 @@ type Connector interface {
 - 取舍：judge 需挂载 Docker socket（等同宿主 root），但自身从不执行提交的代码，端口只绑定 localhost；公开部署时加 socket proxy（只放行 containers API）或独立判题主机。
 - 安全测试（集成测试，CI 中运行）：网络/DNS、fork 与线程炸弹、忙循环/睡眠/阻塞超时、四种内存溢出、输出洪泛、文件系统写入与 noexec、权限（uid、capabilities、NoNewPrivs、seccomp）、环境变量泄露、残留进程。
 
+**实现情况（P5.2 提交队列）**：
+- `practice` schema 由 core-api 的 Flyway 管理（V6）：`problems`（限时、限内存、checker、origin、status）、`test_cases`（is_sample）、`submissions`（queued → running → done，attempts，results jsonb）。测试数据暂存数据库而非对象存储（题目规模小，事务内一并读取）；生成题（P6）测试数据量大时再改存 S3。
+- core-api `POST /api/v1/submissions`：校验题目已发布且有测试、语言、源码 ≤ 64 KB；每用户最多 3 个未完成、每分钟 10 次（Redis 固定窗口）；提交后经 Kafka `judge.requests` 通知（事务提交后发送）。
+- judge worker（消费组 `judge`）：条件 UPDATE 认领（重复消息无副作用）→ 读题目与用例 → 沙箱判题 → 写回结果（仅限认领它的 attempt）→ 发 `judge.results`。**数据库是事实来源**：清扫器每 30 s 补发排队超过 1 分钟的提交、回收 worker 失联的提交；SE 最多重试 3 次；停机时进行中的提交有 20 s 收尾，之后归还且不计次数。
+- 隐藏用例只保存判定、时间、内存，不保存输出与 stderr（否则可借此泄露输入）。
+- 提交随账号导出、随账号级联删除。
+
 **6g. 模拟考**：按公司画像组卷（生成题 + 题库），限时、禁看提示，结束后出报告并更新掌握度。
 
 ### ⑦ 面试情报与模拟面试
@@ -491,7 +498,7 @@ skillradar/
 | **P2 技能引擎** ✅ | 技能本体、Aho-Corasick、要求级别、LLM 兜底、候选审核、标注集评估 | 报告 P/R/F1；LLM 调用占比（已完成：394 技能、Aho-Corasick DFA、段落/要求级别、改写正则、公司套话过滤、岗位分类、版本化重抽取；盲标双人裁决的调参集 + 验证集，验证集 P 95.8% / R 79.5% / F1 86.9%；LLM 用于离线发现新技能（Opus 5.5，2,000 条，$18.55），LLM 在线兜底经试验为负收益未上线） |
 | **P3 趋势** ✅ | 周度聚合、增长/新兴、共现、公司画像、GraphQL、前端看板 | 能回答“近 8 周增长最快的技能”（已完成：以“角色”计的周度快照、共现 lift/PMI、公司技术栈、发布月份切面、REST + GraphQL（Redis 缓存）、React 看板、[市场报告](analysis/skill-market-report.md)；增长排名需积累 ≥4 个完整周，接口在此之前明确返回“历史不足”） |
 | **P4 个人层** ✅ | 认证、简历解析、优先级、关注列表、投递看板、SSE 通知、JD diff | 走通“上传简历 → 优先级 → JD 变更通知”（已完成：JWT + 轮换 refresh token、简历经同一技能引擎抽取、带解释的学习优先级、关注列表、投递看板与 JD 快照、Kafka → Redis pub/sub → SSE 实时通知、JD 技能/文本 diff、数据导出与账号删除；core-api 49 个集成测试（Testcontainers），端到端经 nginx 验证；OAuth、邮件通知、匹配推荐推迟） |
-| **P5 判题** 🚧 | 沙箱、多语言、worker pool、提交与结果推送、题库（外部引用 + 手动题） | 安全测试通过（网络/fork 炸弹/超时/超内存）（P5.1 已完成：一次性容器沙箱、C++/Java/Python、并发上限、同步 `/v1/run`，安全测试全部通过；待做：提交表与 Kafka 队列、题库、结果 SSE 推送、前端编辑器） |
+| **P5 判题** 🚧 | 沙箱、多语言、worker pool、提交与结果推送、题库（外部引用 + 手动题） | 安全测试通过（网络/fork 炸弹/超时/超内存）（P5.1 已完成：一次性容器沙箱、C++/Java/Python、并发上限、同步 `/v1/run`，安全测试全部通过；P5.2 已完成：提交表、Kafka 队列与 worker、清扫恢复、重试；待做：题库、结果 SSE 推送、前端编辑器） |
 | **P6 题目生成** | 生成流水线、对拍、性能校验、去重、指标 | 报告通过率与成本；人工抽检 |
 | **P7 OA 备战** | OA 画像、用户上报、掌握度（Elo）、SM-2、排程、模拟考 | 给定截止日期生成并动态调整计划 |
 | **P8 模拟面试（文字）** | 面试画像、状态机面试官、Coding / BQ / 简历深挖、评分 Agent、校准、故事库 | 报告评分一致性与人工相关性 |

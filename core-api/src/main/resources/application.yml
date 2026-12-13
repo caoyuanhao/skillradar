@@ -35,8 +35,8 @@ spring:
       max-file-size: 5MB
       max-request-size: 6MB
   flyway:
-    # core-api owns the "core" schema; ingestion migrates its own schemas.
-    schemas: core
+    # core-api owns the "core" and "practice" schemas; ingestion migrates its own.
+    schemas: core,practice
     default-schema: core
     create-schemas: true
     table: flyway_schema_history
@@ -76,6 +76,12 @@ skillradar:
     bucket: ${S3_PRIVATE_BUCKET:skillradar-private}
     access-key: ${S3_ACCESS_KEY:skillradar}
     secret-key: ${S3_SECRET_KEY:skillradar}
+  # Judge queue (P5): new submissions are announced on this topic.
+  judge:
+    topic: judge.requests
+    kafka-enabled: ${JUDGE_KAFKA_ENABLED:true}
+    submissions-per-minute: 10
+    max-pending: 3
   notifications:
     topic: jobs.changed
     group: core-api-notifications

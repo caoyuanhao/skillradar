@@ -85,6 +85,9 @@ public class AccountController {
                 + " JOIN core.applications a ON a.id = e.application_id WHERE a.user_id = ? ORDER BY e.at", u));
         out.put("watchlist", rows("SELECT id, target_type, target_id, created_at FROM core.watchlist"
                 + " WHERE user_id = ? ORDER BY created_at", u));
+        out.put("submissions", rows("SELECT s.id, p.slug AS problem, s.language, s.source, s.status, s.verdict,"
+                + " s.passed, s.total, s.time_ms, s.memory_kb, s.created_at, s.finished_at FROM practice.submissions s"
+                + " JOIN practice.problems p ON p.id = s.problem_id WHERE s.user_id = ? ORDER BY s.created_at", u));
         out.put("notifications", rows("SELECT id, type, reason, job_id, company, title, version, created_at, read_at"
                 + " FROM core.notifications WHERE user_id = ? ORDER BY created_at", u));
         return ResponseEntity.ok()

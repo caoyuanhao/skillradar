@@ -13,13 +13,17 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skillradar/judge/internal/api"
 	"skillradar/judge/internal/docker"
 	"skillradar/judge/internal/sandbox"
 	"skillradar/judge/internal/server"
+	"skillradar/judge/internal/worker"
 )
 
 // version is overridden at build time: -ldflags "-X main.version=..."
@@ -67,6 +71,22 @@ func main() {
 		}
 	}()
 
+	// Queue worker: judge.requests -> sandbox -> practice.submissions + judge.results.
+	// Without DATABASE_URL and KAFKA_BROKERS only the synchronous API runs.
+	workerDone := make(chan struct{})
+	if dbURL, brokers := os.Getenv("DATABASE_URL"), os.Getenv("KAFKA_BROKERS"); dbURL != "" && brokers != "" {
+		go func() {
+			defer close(workerDone)
+			if err := runWorker(ctx, logger, dbURL, strings.Split(brokers, ","), judge); err != nil {
+				logger.Error("worker stopped", "err", err)
+				stop()
+			}
+		}()
+	} else {
+		close(workerDone)
+		logger.Info("queue worker disabled (DATABASE_URL or KAFKA_BROKERS not set)")
+	}
+
 	mux := server.NewMux("judge", version, checkers)
 	api.Register(mux, judge)
 	addr := ":" + envOr("PORT", "8082")
@@ -91,6 +111,40 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", "err", err)
 	}
+	<-workerDone
+}
+
+func runWorker(ctx context.Context, logger *slog.Logger, dbURL string, brokers []string, judge *sandbox.Judge) error {
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	client, err := worker.NewKafkaClient(brokers)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	for {
+		ensureCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := worker.EnsureTopics(ensureCtx, client)
+		cancel()
+		if err == nil {
+			break
+		}
+		logger.Warn("kafka topics not ready", "err", err)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(5 * time.Second):
+		}
+	}
+	w := &worker.Worker{
+		Store: &worker.Store{DB: pool}, Judge: judge, Kafka: client, Log: logger,
+		Config: worker.Config{Workers: envInt("JUDGE_WORKERS", 2)},
+	}
+	logger.Info("queue worker started", "topic", worker.TopicRequests)
+	return w.Run(ctx)
 }
 
 func envOr(key, def string) string {

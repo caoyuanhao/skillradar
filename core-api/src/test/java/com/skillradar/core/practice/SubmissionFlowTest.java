@@ -1,0 +1,155 @@
+package com.skillradar.core.practice;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import com.jayway.jsonpath.JsonPath;
+import com.skillradar.core.IntegrationTest;
+
+/** Submissions API; the judge is played by SQL updates. */
+class SubmissionFlowTest extends IntegrationTest {
+
+    @Autowired
+    JdbcClient jdbc;
+
+    String token;
+
+    @BeforeEach
+    void user() throws Exception {
+        token = signUp();
+    }
+
+    private MvcResult as(String tok, MockHttpServletRequestBuilder b) throws Exception {
+        return mvc.perform(b.header("Authorization", "Bearer " + tok)).andReturn();
+    }
+
+    private MvcResult submit(long problem, String language, String source) throws Exception {
+        String body = """
+                {"problemId": %d, "language": "%s", "source": %s}""".formatted(problem, language, quote(source));
+        return as(token, post("/api/v1/submissions").contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private static String quote(String s) {
+        return s == null ? "null" : "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\"";
+    }
+
+    private static <T> T read(MvcResult r, String path) throws Exception {
+        return JsonPath.read(r.getResponse().getContentAsString(), path);
+    }
+
+    private long problem(String origin, String status, int tests) {
+        String slug = "p-" + UUID.randomUUID().toString().substring(0, 8);
+        long id = jdbc.sql("""
+                        INSERT INTO practice.problems (slug, title, difficulty, origin, external_url, status)
+                        VALUES (?, 'Sum of two', 'easy', ?, ?, ?) RETURNING id""")
+                .params(slug, origin, "external".equals(origin) ? "https://example.com/p" : null, status)
+                .query(Long.class).single();
+        for (int i = 1; i <= tests; i++) {
+            jdbc.sql("INSERT INTO practice.test_cases (problem_id, ordinal, input, expected, is_sample) VALUES (?, ?, '1 2', '3', ?)")
+                    .params(id, i, i == 1).update();
+        }
+        return id;
+    }
+
+    private void finish(long submission, String verdict) {
+        jdbc.sql("""
+                        UPDATE practice.submissions SET status = 'done', verdict = ?, passed = 1, total = 2, time_ms = 5,
+                          memory_kb = 3000, finished_at = now(),
+                          results = '[{"id":1,"verdict":"AC","sample":true,"output":"3"},{"id":2,"verdict":"WA","sample":false}]'
+                        WHERE id = ?""")
+                .params(verdict, submission).update();
+    }
+
+    @Test
+    void submitAndReadBack() throws Exception {
+        long p = problem("manual", "published", 2);
+        MvcResult r = submit(p, "python", "a, b = map(int, input().split())\nprint(a + b)\n");
+        assertThat(r.getResponse().getStatus()).isEqualTo(202);
+        int id = read(r, "$.id");
+        assertThat(r.getResponse().getHeader("Location")).isEqualTo("/api/v1/submissions/" + id);
+        assertThat((String) read(r, "$.status")).isEqualTo("queued");
+        assertThat((String) read(r, "$.verdict")).isNull();
+
+        finish(id, "WA");
+        MvcResult d = as(token, get("/api/v1/submissions/" + id));
+        assertThat(d.getResponse().getStatus()).isEqualTo(200);
+        assertThat((String) read(d, "$.verdict")).isEqualTo("WA");
+        assertThat((String) read(d, "$.source")).contains("print(a + b)");
+        // results are embedded as JSON, not as a string
+        assertThat((String) read(d, "$.results[0].output")).isEqualTo("3");
+        assertThat((String) read(d, "$.problemTitle")).isEqualTo("Sum of two");
+
+        List<Map<String, Object>> list = read(as(token, get("/api/v1/submissions?problemId=" + p)), "$");
+        assertThat(list).hasSize(1);
+        assertThat(list.getFirst().get("id")).isEqualTo(id);
+        assertThat(list.getFirst()).doesNotContainKey("source");
+
+        // export includes submissions
+        MvcResult ex = as(token, get("/api/v1/me/export"));
+        assertThat((List<?>) read(ex, "$.submissions")).hasSize(1);
+    }
+
+    @Test
+    void otherUsersCannotSeeIt() throws Exception {
+        long p = problem("manual", "published", 1);
+        int id = read(submit(p, "cpp", "int main(){}"), "$.id");
+        String other = signUp();
+        assertThat(as(other, get("/api/v1/submissions/" + id)).getResponse().getStatus()).isEqualTo(404);
+        assertThat((List<?>) read(as(other, get("/api/v1/submissions")), "$")).isEmpty();
+    }
+
+    @Test
+    void rejectsWhatCannotBeJudged() throws Exception {
+        assertThat(submit(problem("manual", "draft", 1), "cpp", "x").getResponse().getStatus()).isEqualTo(404);
+        assertThat(submit(999_999_999L, "cpp", "x").getResponse().getStatus()).isEqualTo(404);
+        assertThat(submit(problem("external", "published", 0), "cpp", "x").getResponse().getStatus()).isEqualTo(422);
+        assertThat(submit(problem("manual", "published", 0), "cpp", "x").getResponse().getStatus()).isEqualTo(422);
+        long p = problem("manual", "published", 1);
+        assertThat(submit(p, "rust", "fn main(){}").getResponse().getStatus()).isEqualTo(400);
+        assertThat(submit(p, "cpp", "   ").getResponse().getStatus()).isEqualTo(400);
+        assertThat(submit(p, "cpp", null).getResponse().getStatus()).isEqualTo(400);
+        assertThat(submit(p, "cpp", "x".repeat(64 * 1024 + 1)).getResponse().getStatus()).isEqualTo(400);
+        assertThat(jdbc.sql("SELECT count(*) FROM practice.submissions WHERE problem_id = ?").param(p)
+                .query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void limitsPendingSubmissions() throws Exception {
+        long p = problem("manual", "published", 1);
+        for (int i = 0; i < 3; i++) {
+            assertThat(submit(p, "python", "print(3)").getResponse().getStatus()).isEqualTo(202);
+        }
+        MvcResult r = submit(p, "python", "print(3)");
+        assertThat(r.getResponse().getStatus()).isEqualTo(429);
+        assertThat(r.getResponse().getHeader("Retry-After")).isNotNull();
+    }
+
+    @Test
+    void limitsSubmissionsPerMinute() throws Exception {
+        long p = problem("manual", "published", 1);
+        for (int i = 0; i < 10; i++) {
+            MvcResult r = submit(p, "python", "print(3)");
+            assertThat(r.getResponse().getStatus()).isEqualTo(202);
+            finish(((Number) read(r, "$.id")).longValue(), "AC");
+        }
+        assertThat(submit(p, "python", "print(3)").getResponse().getStatus()).isEqualTo(429);
+    }
+
+    @Test
+    void requiresSignIn() throws Exception {
+        assertThat(mvc.perform(get("/api/v1/submissions")).andReturn().getResponse().getStatus()).isEqualTo(401);
+    }
+}

@@ -36,6 +36,7 @@ import com.jayway.jsonpath.JsonPath;
     "skillradar.auth.login-attempts=3",
     "spring.flyway.locations=classpath:db/migration,classpath:db/testdata",
     "skillradar.notifications.kafka-enabled=false", // only KafkaNotificationTest consumes
+    "skillradar.judge.kafka-enabled=false", // submissions stay queued; tests play the judge
 })
 @Testcontainers(disabledWithoutDocker = true)
 public abstract class IntegrationTest {
@@ -51,7 +52,7 @@ public abstract class IntegrationTest {
 
     // Same S3-compatible store as production (SeaweedFS), anonymous access.
     static GenericContainer<?> s3 = new GenericContainer<>("chrislusf/seaweedfs:4.52")
-            .withCommand("server", "-dir=/data", "-s3", "-s3.port=8333", "-master.volumeSizeLimitMB=64", "-volume.max=4")
+            .withCommand("server", "-dir=/data", "-s3", "-s3.port=8333", "-master.volumeSizeLimitMB=64", "-volume.max=8")
             .withExposedPorts(8333)
             // Wait on the log, not HTTP: on Docker Desktop "localhost" may resolve
             // to ::1, where the port proxy closes connections, so HTTP probes fail.
@@ -63,7 +64,44 @@ public abstract class IntegrationTest {
             postgres.start();
             redis.start();
             s3.start();
+            awaitWritableStore();
         }
+    }
+
+    /**
+     * The S3 API logs "started" before a volume server has registered, and
+     * writes fail until one has. Probe with a real write (anonymous access).
+     */
+    private static void awaitWritableStore() {
+        var http = java.net.http.HttpClient.newHttpClient();
+        // Same bucket the app uses: every bucket is a collection with its own volumes.
+        String base = "http://127.0.0.1:" + s3.getMappedPort(8333) + "/skillradar-private";
+        long deadline = System.nanoTime() + Duration.ofMinutes(1).toNanos();
+        while (System.nanoTime() < deadline) {
+            try {
+                http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base))
+                        .PUT(java.net.http.HttpRequest.BodyPublishers.noBody()).build(),
+                        java.net.http.HttpResponse.BodyHandlers.discarding());
+                int code = http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(base + "/readiness-probe"))
+                        .PUT(java.net.http.HttpRequest.BodyPublishers.ofString("ok")).build(),
+                        java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode();
+                if (code / 100 == 2) {
+                    return;
+                }
+            } catch (java.io.IOException e) {
+                // not up yet
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+        throw new IllegalStateException("SeaweedFS did not accept writes within a minute");
     }
 
     @DynamicPropertySource

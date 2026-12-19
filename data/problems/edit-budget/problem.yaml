@@ -10,3 +10,5 @@ samples:
     output: "0\n"
   - input: "a\nxyz\n"
     output: "3\n"
+technique: dynamic-programming/sequence-alignment
+idea: "Classic edit distance DP over the two strings."

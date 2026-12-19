@@ -236,7 +236,7 @@ def test_seed_rejects_oversized_generated_problem(tmp_path, monkeypatch):
 
 
 def test_prompt_states_the_data_budget():
-    assert g.PROMPT_VERSION == "gen-v2"
+    assert g.PROMPT_VERSION == "gen-v3"
     assert "under 8 MB" in g.SYSTEM and "over 10 MB is rejected" in g.SYSTEM
 
 
@@ -356,11 +356,104 @@ def test_accepted_problem_joins_the_bank_for_the_next_request(pipe):
     assert out.accepted is None and out.log[0]["stage"] == "structure"
 
 
-def test_request_text_lists_the_bank_and_theme():
-    text = g.request_text(g.Request.parse("graphs:hard:a bakery"), g.bank(), TAGS)
-    assert "hard problem whose main topic is graphs" in text
-    assert "a bakery" in text and "Matching Crate Pairs (pair-sum-count)" in text
-    assert g.Request.parse("heap") == g.Request("heap", "medium", None)
+CATALOG = g.Catalog.load()
+
+
+def test_catalog_covers_every_tag_and_the_bank():
+    assert set(CATALOG.techniques) == set(TAGS)
+    for tag, names in CATALOG.techniques.items():
+        assert len(names) >= 3, tag
+        for name, (difficulty, description) in names.items():
+            assert difficulty in seed.DIFFICULTIES and description, (tag, name)
+            assert g.SLUG.match(name), name
+    assert len(CATALOG.settings) == len(set(CATALOG.settings)) >= 20
+    for x in g.bank():
+        tag, _, name = x.technique.partition("/")
+        assert name in CATALOG.techniques[tag], x.slug
+        assert x.idea and x.on_topic([tag]), x.slug
+
+
+def test_resolve_picks_the_least_used_technique_and_setting():
+    ex = g.bank()
+    q = g.resolve(g.Request("arrays-hashing"), CATALOG, ex)
+    assert q.technique != "pair-counting"  # already in the bank (pair-sum-count)
+    assert q.difficulty == CATALOG.techniques["arrays-hashing"][q.technique][0]
+    assert q.setting == CATALOG.settings[0]
+    # a requested difficulty prefers a technique of that difficulty
+    assert g.resolve(g.Request("arrays-hashing", "medium"), CATALOG, ex).technique == (
+        "frequency-signature"
+    )
+    named = g.resolve(g.Request("graphs", "hard", "bipartite-check"), CATALOG, ex)
+    assert (named.technique, named.difficulty) == ("bipartite-check", "hard")
+    with pytest.raises(ValueError, match="unknown technique"):
+        g.resolve(g.Request("graphs", None, "no-such-thing"), CATALOG, ex)
+
+
+def test_settings_rotate():
+    ex = [g.Existing("a", "A", "", ["heap"], "heap/k-smallest", "x", CATALOG.settings[0])]
+    assert g.resolve(g.Request("heap"), CATALOG, ex).setting == CATALOG.settings[1]
+
+
+def test_auto_plan_fills_gaps_first():
+    ex = g.bank()
+    plan = g.auto_plan(10, CATALOG, ex, TAGS)
+    assert len(plan) == 10 and len({(q.tag, q.technique) for q in plan}) == 10
+    used = {x.technique for x in ex}
+    assert all(f"{q.tag}/{q.technique}" not in used for q in plan)
+    bank_tags = {t for x in ex for t in x.tags}
+    assert all(q.tag not in bank_tags for q in plan[:5])  # untouched topics come first
+    assert len({q.tag for q in plan}) == 10
+
+
+def test_request_text_names_technique_setting_and_ideas_to_avoid():
+    q = g.resolve(g.Request("arrays-hashing", None, "frequency-signature"), CATALOG, g.bank())
+    text = g.request_text(q, g.bank(), TAGS, CATALOG)
+    assert "medium problem whose main topic is arrays-hashing" in text
+    assert "frequency-signature: group or match items by a canonical key" in text
+    assert f"Story setting: {CATALOG.settings[0]}." in text
+    assert "Matching Crate Pairs: Count pairs summing to K" in text  # same topic: avoid
+    assert "Ledger Range Totals: Prefix sums" in text  # tagged arrays-hashing too
+    assert "Warehouse Escape Route: BFS" not in text  # other topic: titles only
+    assert "Warehouse Escape Route (grid-escape)" in text
+    assert g.Request.parse("heap") == g.Request("heap", None, None)
+    assert g.Request.parse("heap:hard:k-smallest") == g.Request("heap", "hard", "k-smallest")
+
+
+def test_review_sees_bank_problems_on_the_same_topics(pipe):
+    p, model = pipe([candidate()])
+    seen = []
+    real = model.review
+    model.review = lambda text: (seen.append(text), real(text))[1]
+    assert p.generate(g.Request("arrays-hashing", "easy")).accepted
+    [text] = seen
+    assert "<bank_problems_on_the_same_topics>" in text
+    assert "Matching Crate Pairs: Count pairs" in text
+    assert "Warehouse Escape Route" not in text
+
+
+def test_requested_topic_must_be_tagged(pipe, tmp_path):
+    p, _ = pipe([candidate()], attempts=1)
+    out = p.generate(g.Request("heap", "easy", "k-smallest"))
+    assert out.accepted is None
+    assert "requested topic heap" in log(tmp_path)[0]["errors"][0]
+
+
+def test_written_problem_records_technique_and_setting(pipe, tmp_path):
+    p, _ = pipe([candidate()])
+    out = p.generate(g.Request("arrays-hashing", None, "longest-consecutive"))
+    meta = yaml.safe_load(
+        (tmp_path / "generated" / "ribbon-gap-pairs" / "problem.yaml").read_text("utf-8")
+    )
+    assert meta["technique"] == "arrays-hashing/longest-consecutive"
+    assert meta["generation"]["setting"] == out.request.setting == CATALOG.settings[0]
+    assert log(tmp_path)[0]["request"]["technique"] == "longest-consecutive"
+    back = g.bank(seed.DEFAULT_DIR, tmp_path / "generated")[-1]
+    assert (back.technique, back.setting) == (meta["technique"], meta["generation"]["setting"])
+    assert back.idea == candidate()["intended_solution"]
+    # the next request on the topic sees it and picks another setting
+    nxt = g.resolve(g.Request("arrays-hashing"), CATALOG, p.existing)
+    assert nxt.setting == CATALOG.settings[1]
+    assert nxt.technique not in ("pair-counting", "longest-consecutive")
 
 
 def test_schema_closes_tags_and_requires_every_field():

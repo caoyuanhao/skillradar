@@ -10,3 +10,5 @@ samples:
     output: "-1\n"
   - input: "((\n"
     output: "-1\n"
+technique: stack/bracket-matching
+idea: "Validate three bracket kinds with a stack and track the maximum depth."

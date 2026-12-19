@@ -6,3 +6,5 @@ memory_limit_mb: 256
 samples:
   - input: "6\n5 1 4 2 3 9\n"
     output: "5\n1\n4\n2\n3\n3\n"
+technique: heap/two-heaps-median
+idea: "Two heaps (max-heap low half, min-heap high half) keep the running median."

@@ -10,3 +10,5 @@ samples:
     output: "0\n"
   - input: "2 0\n3 7\n"
     output: "1\n"
+technique: dynamic-programming/knapsack
+idea: "Unbounded coin-change counting: ways[t] += ways[t - c] for each coin in order."

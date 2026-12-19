@@ -6,3 +6,5 @@ memory_limit_mb: 256
 samples:
   - input: "5 6\nC\nU 1 2\nQ 1 2\nQ 2 3\nU 2 3\nC\n"
     output: "5\nYES\nNO\n3\n"
+technique: union-find/dynamic-connectivity
+idea: "Union-find with a running component count answers link and connectivity queries."

@@ -10,3 +10,5 @@ samples:
     output: "4\n"
   - input: "3 1\n5 5 5\n"
     output: "15\n"
+technique: binary-search/answer-search
+idea: "Binary search the longest leg with a greedy split check (minimise the maximum partition sum)."

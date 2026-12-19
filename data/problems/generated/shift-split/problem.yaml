@@ -15,6 +15,7 @@ samples:
   output: "-1\n"
 - input: "4 0\n"
   output: "0\n"
+technique: graphs/bipartite-check
 origin: generated
 reviewed: false
 generation:

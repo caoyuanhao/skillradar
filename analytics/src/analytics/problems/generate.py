@@ -1,11 +1,17 @@
 """Problem generation pipeline (DESIGN 6e): a model writes a complete problem,
 then automated checks decide whether it is publishable.
 
-    uv run python -m analytics.problems.generate run --topic graphs:medium [--topic ...]
+    uv run python -m analytics.problems.generate run --auto 10
+    uv run python -m analytics.problems.generate run --topic graphs[:medium[:dijkstra]] [...]
     uv run python -m analytics.problems.generate run --offline candidate.json
     uv run python -m analytics.problems.generate report
 
-One request (tag, difficulty, optional theme) goes through:
+A request is a tag plus a core technique and a story setting from
+data/problems/techniques.yaml; unless named, the technique and setting the
+bank has least of are chosen (--auto N picks N techniques across the
+thinnest tags). The prompt lists the ideas of bank problems on the same
+topic to avoid, and the reviewer gets the same list. Each request goes
+through:
 
   1. draft      one model call returns the whole problem as JSON: statement,
                 limits, samples, gen.py (tests/solve/small), brute.py and an
@@ -51,7 +57,11 @@ from . import sandbox, seed
 
 # gen-v1: first version. gen-v2: hidden tests capped at 10 MB in total (gen-v1
 # problems came out at 17-27 MB because only "a few MB per input" was asked).
-PROMPT_VERSION = "gen-v2"
+# gen-v3: every request names a core technique and a story setting, picked
+# from data/problems/techniques.yaml where the bank is thinnest, and lists the
+# ideas of bank problems on the same topic to avoid (gen-v2 produced the same
+# idea twice per topic: bipartite colouring, fixed-size max window).
+PROMPT_VERSION = "gen-v3"
 DEFAULT_MODEL = "claude-opus-5-5"
 OUT_DIR = seed.DEFAULT_DIR / "generated"
 SMALL_CASES = 200
@@ -186,7 +196,9 @@ the statement does not say how to choose;
 - a bound or edge case a solver needs (empty input, n = 1, equal values, answer size) is missing \
 or contradicts the samples;
 - the story and the formal task disagree;
-- the problem is a recognisable copy of a well-known published problem (same story or text).
+- the problem is a recognisable copy of a well-known published problem (same story or text);
+- it is essentially the same task as one of the bank problems listed with it: the same formal \
+task and core idea with only the story changed. A different technique on the same topic is fine.
 
 Ignore style, wording you would phrase differently, and difficulty. verdict "ok" unless at least \
 one defect would make a correct solver unsure or wrong; then "revise" with each defect as one \
@@ -334,6 +346,14 @@ class Existing:
     slug: str
     title: str
     statement: str
+    tags: list[str] = field(default_factory=list)
+    technique: str | None = None  # "tag/name" from techniques.yaml
+    idea: str | None = None  # one or two sentences: the core idea
+    setting: str | None = None
+
+    def on_topic(self, tags: list[str]) -> bool:
+        mine = set(self.tags) | ({self.technique.split("/")[0]} if self.technique else set())
+        return bool(mine & set(tags))
 
 
 def bank(root: Path = seed.DEFAULT_DIR, generated: Path | None = None) -> list[Existing]:
@@ -344,7 +364,102 @@ def bank(root: Path = seed.DEFAULT_DIR, generated: Path | None = None) -> list[E
     out = []
     for d in dirs:
         meta = yaml.safe_load((d / "problem.yaml").read_text(encoding="utf-8"))
-        out.append(Existing(d.name, meta["title"], (d / "statement.md").read_text("utf-8")))
+        gen = meta.get("generation") or {}
+        out.append(
+            Existing(
+                d.name,
+                meta["title"],
+                (d / "statement.md").read_text("utf-8"),
+                list(meta.get("tags") or []),
+                meta.get("technique"),
+                meta.get("idea") or gen.get("intended_solution"),
+                gen.get("setting"),
+            )
+        )
+    return out
+
+
+CATALOG = seed.DEFAULT_DIR / "techniques.yaml"
+
+
+@dataclass
+class Catalog:
+    """techniques.yaml: tag -> technique -> (default difficulty, description)."""
+
+    techniques: dict[str, dict[str, tuple[str, str]]]
+    settings: list[str]
+
+    @classmethod
+    def load(cls, path: Path = CATALOG) -> Catalog:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        techniques = {
+            tag: {name: (v[0], v[1]) for name, v in names.items()}
+            for tag, names in doc["techniques"].items()
+        }
+        return cls(techniques, list(doc["settings"]))
+
+    def describe(self, tag: str, name: str) -> str:
+        return self.techniques[tag][name][1]
+
+
+def _uses(existing: list[Existing]) -> tuple[Counter, Counter, Counter]:
+    techniques = Counter(x.technique for x in existing if x.technique)
+    tags = Counter(t for x in existing for t in x.tags)
+    settings = Counter(x.setting for x in existing if x.setting)
+    return techniques, tags, settings
+
+
+def resolve(req: Request, catalog: Catalog, existing: list[Existing]) -> Request:
+    """Fills in the technique and setting the bank has least of."""
+    tech_uses, _, setting_uses = _uses(existing)
+    options = catalog.techniques.get(req.tag)
+    if not options:
+        raise ValueError(f"no techniques listed for tag {req.tag!r} in {CATALOG.name}")
+    technique = req.technique
+    if technique is None:
+        order = list(options)
+        technique = min(
+            order,
+            key=lambda n: (
+                tech_uses[f"{req.tag}/{n}"],
+                req.difficulty is not None and options[n][0] != req.difficulty,
+                order.index(n),
+            ),
+        )
+    elif technique not in options:
+        raise ValueError(f"unknown technique {req.tag}/{technique}; see {CATALOG.name}")
+    setting = req.setting
+    if setting is None:
+        setting = min(catalog.settings, key=lambda x: (setting_uses[x], catalog.settings.index(x)))
+    return Request(req.tag, req.difficulty or options[technique][0], technique, setting)
+
+
+def auto_plan(n: int, catalog: Catalog, existing: list[Existing], tags: list[str]) -> list[Request]:
+    """n requests for the techniques the bank lacks, spread over the thinnest tags."""
+    tech_uses, tag_uses, _ = _uses(existing)
+    tech_uses, tag_uses = Counter(tech_uses), Counter(tag_uses)
+    out: list[Request] = []
+    for _ in range(n):
+        candidates = [
+            (
+                tech_uses[f"{tag}/{name}"],
+                any(q.tag == tag for q in out),
+                tag_uses[tag],
+                i,
+                j,
+                tag,
+                name,
+            )  # fmt: skip
+            for i, tag in enumerate(tags)
+            for j, name in enumerate(catalog.techniques.get(tag, {}))
+            if all((q.tag, q.technique) != (tag, name) for q in out)
+        ]
+        if not candidates:
+            break
+        *_, tag, name = min(candidates)
+        out.append(Request(tag, catalog.techniques[tag][name][0], name))
+        tech_uses[f"{tag}/{name}"] += 1
+        tag_uses[tag] += 1
     return out
 
 
@@ -609,14 +724,20 @@ def check_judge(c: dict, tests: list[seed.Test], judge_url: str, judge=None) -> 
     return timing
 
 
-def review_text(c: dict) -> str:
+def _ideas(related: list[Existing]) -> str:
+    return "\n".join(f"- {x.title}: {x.idea or '(no summary)'}" for x in related) or "- (none)"
+
+
+def review_text(c: dict, related: list[Existing] = ()) -> str:
     samples = "\n\n".join(
         f"Sample {i} input:\n{s['input']}\nSample {i} output:\n{s['output']}"
         for i, s in enumerate(c["samples"], 1)
     )
     return (
         f"<problem>\n# {c['title']}\n\n{c['statement']}\n\n{samples}\n</problem>\n\n"
-        f"<intended_solution>{c['intended_solution']}</intended_solution>"
+        f"<intended_solution>{c['intended_solution']}</intended_solution>\n\n"
+        f"<bank_problems_on_the_same_topics>\n{_ideas(list(related))}\n"
+        "</bank_problems_on_the_same_topics>"
     )
 
 
@@ -626,22 +747,38 @@ def review_text(c: dict) -> str:
 @dataclass
 class Request:
     tag: str
-    difficulty: str
-    theme: str | None = None
+    difficulty: str | None = None  # None: the technique's default
+    technique: str | None = None  # None: the least-used one for the tag
+    setting: str | None = None  # None: the least-used story setting
 
     @classmethod
     def parse(cls, s: str) -> Request:
+        """tag[:difficulty[:technique]]"""
         tag, _, rest = s.partition(":")
-        difficulty, _, theme = rest.partition(":")
-        return cls(tag, difficulty or "medium", theme or None)
+        difficulty, _, technique = rest.partition(":")
+        return cls(tag, difficulty or None, technique or None)
+
+    @property
+    def label(self) -> str:
+        return f"{self.tag}/{self.technique or '?'}:{self.difficulty or '?'}"
 
 
-def request_text(req: Request, existing: list[Existing], tags: list[str]) -> str:
+def request_text(
+    req: Request, existing: list[Existing], tags: list[str], catalog: Catalog | None = None
+) -> str:
+    catalog = catalog or Catalog.load()
     listing = "\n".join(f"- {x.title} ({x.slug})" for x in existing) or "- (none)"
-    theme = f"\nTheme or setting to use: {req.theme}" if req.theme else ""
+    related = [x for x in existing if x.on_topic([req.tag])]
     return (
-        f"Write one {req.difficulty} problem whose main topic is {req.tag}.{theme}\n\n"
-        f"Allowed tags: {', '.join(tags)}\n\nExisting problems (do not duplicate):\n{listing}"
+        f"Write one {req.difficulty} problem whose main topic is {req.tag}.\n"
+        f"Core technique the solver must need: {req.technique}: "
+        f"{catalog.describe(req.tag, req.technique)}. A solution that skips this technique "
+        "should be too slow or wrong.\n"
+        f"Story setting: {req.setting}.\n\n"
+        f"Problems already in the bank on this topic. Do not reuse their formal task or core "
+        f"idea:\n{_ideas(related)}\n\n"
+        f"Allowed tags (include {req.tag}): {', '.join(tags)}\n\n"
+        f"All existing problems (do not duplicate):\n{listing}"
     )
 
 
@@ -675,11 +812,13 @@ class Pipeline:
     run: Callable[..., dict] = sandbox.run
     judge: Callable[..., dict] | None = None
     out_dir: Path = OUT_DIR
+    catalog: Catalog = field(default_factory=Catalog.load)
 
     def generate(self, req: Request) -> Outcome:
+        req = resolve(req, self.catalog, self.existing)
         rid = uuid.uuid4().hex[:12]
         messages: list[dict] = [
-            {"role": "user", "content": request_text(req, self.existing, self.tags)}
+            {"role": "user", "content": request_text(req, self.existing, self.tags, self.catalog)}
         ]
         schema = draft_schema(self.tags)
         out = Outcome(req, None, 0, 0.0)
@@ -691,7 +830,12 @@ class Pipeline:
                 "request_id": rid,
                 "prompt_version": PROMPT_VERSION,
                 "model": self.model_name,
-                "request": {"tag": req.tag, "difficulty": req.difficulty, "theme": req.theme},
+                "request": {
+                    "tag": req.tag,
+                    "difficulty": req.difficulty,
+                    "technique": req.technique,
+                    "setting": req.setting,
+                },  # fmt: skip
                 "attempt": attempt,
             }
             usages = []
@@ -702,7 +846,7 @@ class Pipeline:
                     raise Failed("draft", [reply.problem or "no reply"])
                 c = reply.data
                 entry["slug"] = c.get("slug")
-                notes = self._validate(c, usages)
+                notes = self._validate(c, usages, req)
                 entry |= {"stage": "accepted", "errors": [], **notes}
                 out.accepted = c
             except Failed as f:
@@ -724,22 +868,27 @@ class Pipeline:
             out.log.append(entry)
             self._append_log(entry)
             if out.accepted:
-                self.write(out.accepted, rid, attempt)
+                a = out.accepted
+                self.write(a, rid, attempt, req)
                 self.existing.append(
-                    Existing(out.accepted["slug"], out.accepted["title"], out.accepted["statement"])
-                )
+                    Existing(a["slug"], a["title"], a["statement"], a["tags"],
+                             f"{req.tag}/{req.technique}", a["intended_solution"], req.setting)
+                )  # fmt: skip
                 break
             if entry["stage"] == "infra":
                 break  # retrying the model cannot fix the judge
         return out
 
-    def _validate(self, c: dict, usages: list[Usage]) -> dict:
+    def _validate(self, c: dict, usages: list[Usage], req: Request) -> dict:
         check_structure(c, set(self.tags), self.existing)
+        if req.tag not in c["tags"]:
+            raise Failed("structure", [f"tags must include the requested topic {req.tag}"])
         sim = check_similarity(c, self.existing)
         tests = check_stress(c, self.run)
         timing = check_judge(c, tests, self.judge_url, self.judge)
         if self.review:
-            r = self.model.review(review_text(c))
+            related = [x for x in self.existing if x.on_topic(c["tags"])]
+            r = self.model.review(review_text(c, related))
             usages.append(r.usage)
             if r.data is None:
                 raise Failed("review", [f"review unusable: {r.problem}"])
@@ -752,7 +901,7 @@ class Pipeline:
         with open(self.out_dir / "runs.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
-    def write(self, c: dict, rid: str, attempt: int) -> Path:
+    def write(self, c: dict, rid: str, attempt: int, req: Request) -> Path:
         d = self.out_dir / c["slug"]
         d.mkdir(parents=True, exist_ok=False)
         meta = {
@@ -763,6 +912,7 @@ class Pipeline:
             "memory_limit_mb": c["memory_limit_mb"],
             "checker": checker(c),
             "samples": c["samples"],
+            "technique": f"{req.tag}/{req.technique}",
             "origin": "generated",
             "reviewed": False,
             "generation": {
@@ -770,6 +920,7 @@ class Pipeline:
                 "model": self.model_name,
                 "request_id": rid,
                 "attempts": attempt,
+                "setting": req.setting,
                 "intended_solution": c["intended_solution"],
                 "created": datetime.now(UTC).date().isoformat(),
             },
@@ -879,7 +1030,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="generate problems")
-    r.add_argument("--topic", action="append", default=[], help="tag:difficulty[:theme]")
+    r.add_argument(
+        "--topic", action="append", default=[], help="tag[:difficulty[:technique]], repeatable"
+    )
+    r.add_argument("--auto", type=int, help="pick N techniques the bank lacks most")
     r.add_argument("--offline", type=Path, help="JSON file with candidate(s); no API calls")
     r.add_argument("--model", default=DEFAULT_MODEL)
     r.add_argument("--effort", default="high")
@@ -910,8 +1064,8 @@ def main(argv: list[str] | None = None) -> int:
         reqs = [Request(d["tags"][0], d["difficulty"]) for d in drafts]
         attempts = 1
     else:
-        if not args.topic:
-            ap.error("give at least one --topic tag:difficulty")
+        if not args.topic and not args.auto:
+            ap.error("give --topic tag[:difficulty[:technique]] or --auto N")
         from ..skill_discovery.run import REPO, load_dotenv
 
         load_dotenv(REPO / ".env")
@@ -922,12 +1076,22 @@ def main(argv: list[str] | None = None) -> int:
         model, name = ClaudeModel(args.model, args.effort), args.model
         reqs = [Request.parse(t) for t in args.topic]
         attempts = args.attempts
+    existing = bank(seed.DEFAULT_DIR, args.out)
+    catalog = Catalog.load()
+    if args.auto and not args.offline:
+        reqs += auto_plan(args.auto, catalog, existing, tags)
     bad = [q.tag for q in reqs if q.tag not in tags]
     if bad:
         ap.error(f"unknown tags {bad}")
+    try:
+        for q in reqs:
+            resolve(q, catalog, existing)  # fail on unknown techniques before spending anything
+    except ValueError as e:
+        ap.error(str(e))
+    print("plan: " + ", ".join(resolve(q, catalog, existing).label for q in reqs))
     pipe = Pipeline(
-        model, tags, bank(seed.DEFAULT_DIR, args.out), args.judge, name, attempts,
-        review=not args.no_review and not args.offline, out_dir=args.out,
+        model, tags, existing, args.judge, name, attempts,
+        review=not args.no_review and not args.offline, out_dir=args.out, catalog=catalog,
     )  # fmt: skip
     accepted, total = 0, 0.0
     for q in reqs:
@@ -935,13 +1099,13 @@ def main(argv: list[str] | None = None) -> int:
         total += o.cost_usd
         for e in o.log:
             msg = e["errors"][0] if e["errors"] else ""
-            print(f"  {q.tag}:{q.difficulty} attempt {e['attempt']}: {e['stage']}"
+            print(f"  {o.request.label} attempt {e['attempt']}: {e['stage']}"
                   f" ${e['cost_usd']:.3f} {e['seconds']}s {msg}")  # fmt: skip
         if o.accepted:
             accepted += 1
             print(f"ok    {o.accepted['slug']} -> {args.out / o.accepted['slug']}")
         else:
-            print(f"FAIL  {q.tag}:{q.difficulty} after {o.attempts} attempts", file=sys.stderr)
+            print(f"FAIL  {o.request.label} after {o.attempts} attempts", file=sys.stderr)
     print(f"{accepted}/{len(reqs)} accepted, ${total:.2f}")
     return 0 if accepted == len(reqs) else 1
 

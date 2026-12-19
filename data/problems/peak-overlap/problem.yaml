@@ -8,3 +8,5 @@ samples:
     output: "2\n"
   - input: "3\n0 10\n0 10\n0 10\n"
     output: "3\n"
+technique: intervals/sweep-line-overlap
+idea: "Sweep sorted start and end events (ends first on ties) for the maximum overlap."

@@ -10,3 +10,5 @@ samples:
     output: "IMPOSSIBLE\n"
   - input: "3 0\n"
     output: "1 2 3\n"
+technique: topological-sort/lexicographic-order
+idea: "Kahn's algorithm with a min-heap gives the smallest topological order or detects a cycle."

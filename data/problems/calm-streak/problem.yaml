@@ -8,3 +8,5 @@ samples:
     output: "3\n"
   - input: "5 0\n1 1 2 2 2\n"
     output: "3\n"
+technique: monotonic-queue/window-max
+idea: "Longest window with max - min <= K, keeping window max and min in two monotonic deques."

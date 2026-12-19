@@ -8,3 +8,5 @@ samples:
     output: "6\n"
   - input: "2 2\nS#\n#E\n"
     output: "-1\n"
+technique: bfs/grid-shortest-path
+idea: "BFS on the grid from S to E."

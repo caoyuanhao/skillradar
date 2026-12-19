@@ -10,3 +10,5 @@ samples:
     output: "6\n"
   - input: "3 10\n1 2 3\n"
     output: "0\n"
+technique: arrays-hashing/pair-counting
+idea: "Count pairs summing to K with a hash map of values seen so far."

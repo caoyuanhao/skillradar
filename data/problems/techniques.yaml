@@ -1,0 +1,155 @@
+# What the generator may be asked to write. Each technique is the core idea a
+# problem should need, so two problems on the same tag still differ in kind,
+# not just in story. Requests pick the least-used technique (and setting) in
+# the bank unless one is named; every problem.yaml records its technique.
+#
+#   <tag>:
+#     <technique>: [default difficulty, what the solver must recognise]
+
+techniques:
+  arrays-hashing:
+    pair-counting: [easy, count pairs or groups by looking up complements in a hash map]
+    frequency-signature: [medium, group or match items by a canonical key such as sorted letters or a count vector]
+    first-unique: [easy, track counts and first positions to find the first or last item with a property]
+    longest-consecutive: [medium, find the longest run of consecutive values using a hash set in O(n)]
+  two-pointers:
+    sorted-pair-search: [easy, move two pointers inward on a sorted array to find pairs meeting a bound]
+    merge-two-sorted: [easy, walk two sorted sequences together to merge, intersect or compare them]
+    partition-in-place: [medium, partition or compact an array in place with read and write pointers]
+    three-sum-style: [medium, fix one element and run a two-pointer scan for the rest]
+  sliding-window:
+    fixed-window: [easy, maintain an aggregate over a window of exactly k elements]
+    longest-valid-window: [medium, grow and shrink a variable window to find the longest window satisfying a condition]
+    shortest-covering-window: [medium, find the shortest window that covers a required multiset]
+    count-windows-at-most: [hard, count subarrays with at most / exactly K distinct values via at-most(K) - at-most(K-1)]
+  prefix-sum:
+    range-queries: [easy, answer many range sum queries with a prefix array]
+    subarray-sum-equals: [medium, count subarrays with a given sum using prefix sums and a hash map]
+    difference-array: [medium, apply many range updates with a difference array, then read the result]
+    prefix-2d: [medium, answer rectangle sum queries on a grid with 2D prefix sums]
+  sorting:
+    custom-order: [easy, sort by a composite key and read the answer off the order]
+    sort-then-greedy-pairing: [medium, sort so that an optimal pairing or assignment becomes adjacent]
+    counting-inversions: [hard, count inversions with merge sort or a Fenwick tree]
+  binary-search:
+    search-sorted: [easy, find the first or last position satisfying a monotone predicate in a sorted array]
+    answer-search: [medium, binary search on the answer with a greedy feasibility check]
+    rotated-or-peak: [medium, binary search in a rotated or unimodal array]
+  stack:
+    bracket-matching: [easy, validate or measure nesting with a stack]
+    expression-evaluation: [medium, evaluate an expression with operator precedence using stacks]
+    undo-history: [medium, simulate operations with undo using a stack of states]
+  monotonic-queue:
+    next-greater: [medium, find the next greater or smaller element for every position with a monotonic stack]
+    largest-rectangle: [hard, largest rectangle in a histogram style spans with a monotonic stack]
+    window-max: [medium, maximum or minimum of every window with a monotonic deque]
+  linked-list:
+    list-rearrange: [medium, rearrange a singly linked list given as next pointers (reverse a part, interleave halves)]
+    cycle-detection: [medium, find the cycle and its entry in a functional graph given as next pointers]
+    josephus-simulation: [medium, simulate removals from a circular list efficiently]
+  trees:
+    subtree-aggregates: [medium, compute subtree sums or sizes on a rooted tree given as a parent array]
+    tree-diameter: [medium, longest path in a tree with two BFS passes or one DFS]
+    lowest-common-ancestor: [hard, answer ancestor queries with binary lifting]
+    rerooting: [hard, compute a value for every root with a rerooting DP]
+  tries:
+    prefix-counting: [medium, count words sharing prefixes with a trie]
+    xor-maximisation: [hard, maximise XOR of pairs with a binary trie]
+    autocomplete-ranking: [medium, answer prefix queries returning the best-ranked word]
+  heap:
+    k-smallest: [easy, keep the k best items in a heap while streaming]
+    two-heaps-median: [hard, keep a running median or percentile with two balanced heaps]
+    merge-k-sorted: [medium, merge k sorted lists with a heap]
+    scheduling-by-deadline: [hard, greedy scheduling where a heap of chosen jobs is repaired when a deadline is broken]
+    event-simulation: [medium, simulate events in time order with a priority queue]
+  intervals:
+    merge-intervals: [easy, sort and merge overlapping intervals]
+    sweep-line-overlap: [medium, maximum overlap or coverage with a sweep over sorted endpoints]
+    interval-scheduling: [medium, choose the most non-overlapping intervals greedily by end time]
+  greedy:
+    exchange-argument: [medium, order items by a ratio or comparator proven by an exchange argument]
+    jump-reachability: [medium, track the furthest reachable point to decide reachability or minimum steps]
+    gas-station-circuit: [medium, find a valid starting point on a circuit from running balances]
+  backtracking:
+    subset-search: [medium, enumerate subsets with pruning to count or find valid selections (n <= 20)]
+    permutation-constraints: [medium, count permutations that satisfy adjacency constraints (n <= 10)]
+    grid-placement: [hard, place pieces on a small grid without conflicts with pruning]
+  graphs:
+    bipartite-check: [medium, 2-colour components to decide feasibility of a two-group split]
+    connected-components: [easy, count or measure connected components]
+    cycle-in-directed-graph: [medium, detect a cycle in a directed graph and report one]
+    bridges-articulation: [hard, find bridges or articulation points with low-link values]
+  bfs:
+    grid-shortest-path: [medium, shortest path on a grid with obstacles]
+    multi-source-bfs: [medium, distance from every cell to the nearest of many sources]
+    zero-one-bfs: [hard, shortest path where edges cost 0 or 1 using a deque]
+    state-space-bfs: [hard, BFS over a state that includes extra information such as keys held]
+  dfs:
+    flood-fill: [easy, count and measure regions on a grid]
+    path-enumeration: [medium, count root-to-leaf paths with a property in a tree]
+    euler-tour: [hard, answer subtree queries with entry and exit times]
+  union-find:
+    dynamic-connectivity: [medium, merge groups and answer connectivity queries online]
+    kruskal-mst: [medium, minimum spanning tree with Kruskal]
+    offline-threshold-queries: [hard, answer queries about edges below a threshold by sorting queries and edges]
+  topological-sort:
+    dependency-order: [medium, order tasks with dependencies or report that none exists]
+    longest-path-dag: [medium, longest or critical path in a DAG]
+    lexicographic-order: [medium, smallest lexicographic topological order with a heap]
+  shortest-path:
+    dijkstra: [medium, single-source shortest paths with non-negative weights]
+    bellman-ford-limited-edges: [hard, cheapest path using at most k edges]
+    floyd-all-pairs: [medium, all-pairs distances on a small graph (n <= 400)]
+    shortest-path-counting: [hard, count shortest paths or find vertices on any shortest path]
+  dynamic-programming:
+    knapsack: [medium, 0/1 or bounded knapsack over capacity]
+    sequence-alignment: [medium, edit distance or LCS style DP over two strings]
+    interval-dp: [hard, DP over intervals such as optimal merging or splitting]
+    state-machine-dp: [medium, DP over a small set of states per position (rest, hold, cooldown)]
+    bitmask-dp: [hard, DP over subsets for assignment or ordering (n <= 16)]
+  strings:
+    palindromes: [medium, longest palindromic substring or palindrome checks by expanding centres]
+    pattern-matching: [hard, find all occurrences of a pattern with KMP or Z-function]
+    string-hashing: [hard, compare substrings in O(1) with polynomial hashing]
+    run-length: [easy, compress or parse runs of equal characters]
+  math:
+    gcd-lcm: [easy, reason with gcd and lcm to count or align periods]
+    modular-combinatorics: [medium, count arrangements modulo 1e9+7 with factorials and inverses]
+    sieve: [medium, precompute primes or smallest prime factors with a sieve]
+    fast-exponentiation: [medium, modular exponentiation or matrix power for a linear recurrence]
+  bit-manipulation:
+    xor-tricks: [easy, find the odd one out or a missing value with XOR]
+    bit-counting: [medium, count set bits over ranges or per bit position]
+    subset-masks: [medium, iterate submasks or use masks to represent sets]
+  design:
+    lru-cache: [medium, implement an LRU cache answering a stream of operations]
+    time-based-store: [medium, a key-value store with versioned reads answered by binary search]
+    rate-limiter: [medium, a sliding-time-window rate limiter over a stream of events]
+    order-book: [hard, a matching engine keeping best bid and ask with heaps or ordered maps]
+
+# Story settings, rotated so problems do not all happen in one coffee shop.
+settings:
+  - a public library
+  - a ferry company
+  - a community garden
+  - a hospital ward
+  - a recording studio
+  - a bike-sharing network
+  - a mountain hut network
+  - a school timetable office
+  - a wildlife survey
+  - a print shop
+  - a theatre box office
+  - a solar farm
+  - a port container yard
+  - a museum exhibition
+  - a food bank
+  - a sports league
+  - an airport baggage hall
+  - a weather station network
+  - a game studio
+  - a vineyard
+  - a city bus depot
+  - a laboratory freezer inventory
+  - a postal sorting centre
+  - a film festival

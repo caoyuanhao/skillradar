@@ -142,6 +142,17 @@ describe('ProblemPage', () => {
     expect(editor().value).toContain('#include <bits/stdc++.h>')
   })
 
+  it('marks generated problems and only those', async () => {
+    await renderPage()
+    await screen.findByRole('heading', { name: /Matching Crate Pairs/ })
+    expect(screen.queryByText('AI-generated')).toBeNull()
+    cleanup()
+    server.handle = routes({ ...problem, origin: 'generated' })
+    await renderPage()
+    await screen.findByRole('heading', { name: /Matching Crate Pairs/ })
+    expect(screen.getByText('AI-generated')).toBeTruthy()
+  })
+
   it('asks anonymous visitors to sign in instead of submitting', async () => {
     auth.status = 'signed-out'
     await renderPage()

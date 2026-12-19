@@ -107,6 +107,16 @@ describe('ProblemsPage', () => {
     expect(screen.getByLabelText('Solved')).toBeTruthy()
   })
 
+  it('marks generated problems', async () => {
+    state.items = [row({}), row({ id: 3, slug: 'ribbon-gap-pairs', title: 'Ribbon Gap Pairs', origin: 'generated' })]
+    await renderList()
+    await screen.findByRole('link', { name: 'Ribbon Gap Pairs' })
+    const badges = screen.getAllByText('AI-generated')
+    expect(badges).toHaveLength(1)
+    expect(badges[0].closest('tr')?.textContent).toContain('Ribbon Gap Pairs')
+    expect(badges[0].getAttribute('title')).toMatch(/brute force/)
+  })
+
   it('keeps filters in the URL and sends them to the API', async () => {
     const user = userEvent.setup()
     await renderList()

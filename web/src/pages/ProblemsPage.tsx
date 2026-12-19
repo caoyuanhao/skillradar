@@ -34,6 +34,17 @@ export function DifficultyBadge({ d }: { d: Difficulty }) {
   return <span className={`diff diff-${d}`}>{d}</span>
 }
 
+const AI_NOTE =
+  'Written by a model, then checked before publishing: its solution was stress-tested against a brute force, timed in the judge, and reviewed by a person.'
+
+export function GeneratedBadge() {
+  return (
+    <span className="badge badge-ai" title={AI_NOTE}>
+      AI-generated
+    </span>
+  )
+}
+
 function StatusMark({ s }: { s: ProblemSummary['status'] }) {
   if (s === 'solved') return <span className="mark solved" title="Solved" aria-label="Solved">✓</span>
   if (s === 'attempted') return <span className="mark attempted" title="Attempted" aria-label="Attempted">•</span>
@@ -116,7 +127,10 @@ export default function ProblemsPage() {
                   </td>
                   <td>
                     {p.judgeable ? (
-                      <Link to={`/practice/${p.slug}`}>{p.title}</Link>
+                      <>
+                        <Link to={`/practice/${p.slug}`}>{p.title}</Link>
+                        {p.origin === 'generated' && <> <GeneratedBadge /></>}
+                      </>
                     ) : (
                       <a href={p.externalUrl ?? '#'} target="_blank" rel="noreferrer noopener">
                         {p.title} ↗

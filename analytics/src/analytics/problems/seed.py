@@ -22,6 +22,12 @@ problem is published, three checks must agree:
 Tests are rewritten only when their hash changes. external.yaml lists
 problems on other sites: number, title, tags and link only.
 
+Problems written by the generation pipeline (analytics.problems.generate)
+live in generated/<slug>/ with origin: generated in problem.yaml. Their
+gen.py was written by a model, so it never runs on the host: tests are
+built in a throw-away container (analytics.problems.sandbox), and the
+problem stays a draft until a person sets reviewed: true.
+
     uv run python -m analytics.problems.seed [--only SLUG] [--skip-verify]
 """
 
@@ -44,9 +50,15 @@ from types import ModuleType
 import psycopg
 import yaml
 
+from . import sandbox
+
 DEFAULT_DIR = Path(__file__).resolve().parents[4] / "data" / "problems"
 LANGUAGE_BY_SUFFIX = {".cpp": "cpp", ".java": "java", ".py": "python"}
 DIFFICULTIES = {"easy", "medium", "hard"}
+ORIGINS = {"manual", "generated"}
+# All tests of a problem go to the sandbox in one stdin stream and are held in
+# the judge's memory (256 MB) while it runs, so keep each problem small.
+MAX_TEST_BYTES = 10_000_000
 
 
 class ProblemError(Exception):
@@ -72,6 +84,8 @@ class Problem:
     checker: dict
     tests: list[Test] = field(default_factory=list)
     solution: Path | None = None
+    origin: str = "manual"
+    published: bool = True
 
     @property
     def tests_hash(self) -> str:
@@ -96,8 +110,18 @@ def _load_module(path: Path) -> ModuleType:
     return mod
 
 
-def load_meta(directory: Path, known_tags: set[str]) -> tuple[Problem, list[dict], ModuleType]:
-    """Reads a problem directory without generating its hidden tests."""
+def seed_for(slug: str) -> str:
+    return f"skillradar:{slug}:v1"
+
+
+def load_meta(
+    directory: Path, known_tags: set[str]
+) -> tuple[Problem, list[dict], ModuleType | None]:
+    """Reads a problem directory without generating its hidden tests.
+
+    gen.py is imported only for hand-written problems; for generated ones
+    the module is None and tests come from the sandbox.
+    """
     meta = yaml.safe_load((directory / "problem.yaml").read_text(encoding="utf-8"))
     slug = directory.name
     tags = list(meta.get("tags") or [])
@@ -112,6 +136,9 @@ def load_meta(directory: Path, known_tags: set[str]) -> tuple[Problem, list[dict
     samples = meta.get("samples") or []
     if not samples:
         raise ProblemError(f"{slug}: at least one sample is required")
+    origin = meta.get("origin", "manual")
+    if origin not in ORIGINS:
+        raise ProblemError(f"{slug}: origin must be one of {sorted(ORIGINS)}")
     problem = Problem(
         slug=slug,
         title=meta["title"],
@@ -122,13 +149,19 @@ def load_meta(directory: Path, known_tags: set[str]) -> tuple[Problem, list[dict
         memory_limit_mb=int(meta.get("memory_limit_mb", 256)),
         checker=meta.get("checker") or {},
         solution=solutions[0],
+        origin=origin,
+        published=origin == "manual" or meta.get("reviewed") is True,
     )
+    if origin == "generated":
+        return problem, samples, None
     return problem, samples, _load_module(directory / "gen.py")
 
 
 def build(directory: Path, known_tags: set[str]) -> Problem:
     """Loads a problem and generates all of its tests."""
     problem, samples, gen = load_meta(directory, known_tags)
+    if gen is None:
+        return build_in_sandbox(directory, problem, samples)
     for i, s in enumerate(samples, 1):
         got = gen.solve(s["input"])
         if got != s["output"]:
@@ -136,23 +169,60 @@ def build(directory: Path, known_tags: set[str]) -> Problem:
                 f"{problem.slug}: solve() gives {got!r} for sample {i}, expected {s['output']!r}"
             )
         problem.tests.append(Test(s["input"], s["output"], True))
-    rng = random.Random(f"skillradar:{problem.slug}:v1")
+    rng = random.Random(seed_for(problem.slug))
     for inp in gen.tests(rng):
         problem.tests.append(Test(inp, gen.solve(inp), False))
+    return _check_size(problem)
+
+
+def _check_size(problem: Problem) -> Problem:
+    size = sum(len(t.input) + len(t.expected) for t in problem.tests)
+    if size > MAX_TEST_BYTES:
+        raise ProblemError(
+            f"{problem.slug}: tests total {size / 1e6:.1f} MB, over the "
+            f"{MAX_TEST_BYTES / 1e6:.0f} MB limit"
+        )
     return problem
+
+
+def build_in_sandbox(directory: Path, problem: Problem, samples: list[dict]) -> Problem:
+    """Same as build(), but gen.py runs in a container (untrusted code)."""
+    files = {"gen.py": (directory / "gen.py").read_text(encoding="utf-8")}
+    try:
+        res = sandbox.run(files, seed=seed_for(problem.slug), samples=[s["input"] for s in samples])
+    except sandbox.SandboxError as e:
+        raise ProblemError(f"{problem.slug}: {e}") from e
+    if res["errors"]:
+        raise ProblemError(f"{problem.slug}: {res['errors'][0]}")
+    for i, (s, got) in enumerate(zip(samples, res["samples"], strict=True), 1):
+        if got["output"] != s["output"]:
+            raise ProblemError(
+                f"{problem.slug}: solve() gives {got['output']!r} for sample {i}"
+                f" ({got['error'] or 'no error'}), expected {s['output']!r}"
+            )
+        problem.tests.append(Test(s["input"], s["output"], True))
+    for i, t in enumerate(res["tests"], 1):
+        if t["error"]:
+            raise ProblemError(f"{problem.slug}: solve() on test {i}: {t['error']}")
+        problem.tests.append(Test(t["input"], t["expected"], False))
+    return _check_size(problem)
 
 
 # Mirrors judge/internal/sandbox/languages.go: Python gets 5x the C++ limit.
 PYTHON_FACTOR = 5
 
 
+MAIN = "\n\nimport sys\nsys.stdout.write(solve(sys.stdin.read()))\n"
+
+
 def python_reference(directory: Path) -> str:
     """gen.py as a stdin/stdout program: what a Python user would submit."""
-    gen = (directory / "gen.py").read_text(encoding="utf-8")
-    return gen + "\n\nimport sys\nsys.stdout.write(solve(sys.stdin.read()))\n"
+    return (directory / "gen.py").read_text(encoding="utf-8") + MAIN
 
 
-def _judge(problem: Problem, judge_url: str, language: str, source: str) -> dict:
+def _judge(
+    problem: Problem, judge_url: str, language: str, source: str, run_all: bool = True
+) -> dict:
     body = {
         "language": language,
         "source": source,
@@ -160,7 +230,7 @@ def _judge(problem: Problem, judge_url: str, language: str, source: str) -> dict
         "timeLimitMillis": problem.time_limit_ms,
         "memoryLimitMB": problem.memory_limit_mb,
         "checker": problem.checker,
-        "runAll": True,
+        "runAll": run_all,
     }
     req = urllib.request.Request(
         judge_url.rstrip("/") + "/v1/run",
@@ -180,7 +250,7 @@ def _judge(problem: Problem, judge_url: str, language: str, source: str) -> dict
 
 def _require_ac(problem: Problem, res: dict, who: str, limit_ms: int) -> None:
     if res["verdict"] != "AC":
-        failed = [t for t in res["tests"] if t["verdict"] != "AC"]
+        failed = [t for t in res.get("tests") or [] if t["verdict"] != "AC"]
         detail = res.get("compileOutput") or res.get("message") or failed[:3]
         raise ProblemError(f"{problem.slug}: {who} got {res['verdict']}: {detail}")
     if res["timeMillis"] * 2 > limit_ms:
@@ -223,13 +293,15 @@ def upsert(conn: psycopg.Connection, p: Problem) -> str:
         "ml": p.memory_limit_mb,
         "checker": json.dumps(p.checker),
         "hash": p.tests_hash,
+        "origin": p.origin,
+        "status": "published" if p.published else "draft",
     }
     if row is None:
         pid = conn.execute(
             """INSERT INTO practice.problems (slug, title, statement, difficulty, tags, origin,
                    time_limit_ms, memory_limit_mb, checker, status, tests_hash)
-               VALUES (%(slug)s, %(title)s, %(statement)s, %(difficulty)s, %(tags)s, 'manual',
-                   %(tl)s, %(ml)s, %(checker)s::jsonb, 'published', %(hash)s)
+               VALUES (%(slug)s, %(title)s, %(statement)s, %(difficulty)s, %(tags)s, %(origin)s,
+                   %(tl)s, %(ml)s, %(checker)s::jsonb, %(status)s, %(hash)s)
                RETURNING id""",
             params,
         ).fetchone()[0]
@@ -239,7 +311,7 @@ def upsert(conn: psycopg.Connection, p: Problem) -> str:
         conn.execute(
             """UPDATE practice.problems SET title = %(title)s, statement = %(statement)s,
                    difficulty = %(difficulty)s, tags = %(tags)s, time_limit_ms = %(tl)s,
-                   memory_limit_mb = %(ml)s, checker = %(checker)s::jsonb, status = 'published',
+                   memory_limit_mb = %(ml)s, checker = %(checker)s::jsonb, status = %(status)s,
                    tests_hash = %(hash)s, updated_at = now()
                WHERE id = %(id)s""",
             params | {"id": pid},
@@ -296,6 +368,15 @@ def upsert_external(conn: psycopg.Connection, e: dict) -> None:
     )
 
 
+def problem_dirs(root: Path) -> list[Path]:
+    """Hand-written problems, then generated/<slug>/ ones."""
+    dirs = sorted(d for d in root.iterdir() if (d / "problem.yaml").exists())
+    gen = root / "generated"
+    if gen.is_dir():
+        dirs += sorted(d for d in gen.iterdir() if (d / "problem.yaml").exists())
+    return dirs
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -315,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
     failures = 0
     with psycopg.connect(args.db) as conn:
         known_tags = {r[0] for r in conn.execute("SELECT slug FROM practice.tags")}
-        dirs = sorted(d for d in args.dir.iterdir() if (d / "problem.yaml").exists())
+        dirs = problem_dirs(args.dir)
         if args.only:
             dirs = [d for d in dirs if d.name in set(args.only)]
         for d in dirs:
@@ -333,8 +414,9 @@ def main(argv: list[str] | None = None) -> int:
                 action = upsert(conn, p)
                 conn.commit()
                 size = sum(len(t.input) + len(t.expected) for t in p.tests) / 1e6
+                draft = "" if p.published else " [draft: set reviewed: true to publish]"
                 print(
-                    f"ok    {p.slug}: {len(p.tests)} tests ({size:.1f} MB), {action}{note}"
+                    f"ok    {p.slug}: {len(p.tests)} tests ({size:.1f} MB), {action}{note}{draft}"
                     f" [{time.monotonic() - start:.1f}s]"
                 )
             except ProblemError as e:

@@ -169,6 +169,12 @@ button:hover {
   background: var(--down-bg);
 }
 
+.badge-ai {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  cursor: help;
+}
+
 .badge-unreachable {
   color: var(--unknown);
   background: var(--unknown-bg);

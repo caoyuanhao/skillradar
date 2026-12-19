@@ -16,7 +16,7 @@ import {
 import { useAuth } from '../auth/AuthContext'
 import { Card, Loading } from '../components/common'
 import { Markdown } from '../components/Markdown'
-import { DifficultyBadge } from './ProblemsPage'
+import { DifficultyBadge, GeneratedBadge } from './ProblemsPage'
 
 // Drafts stay in this browser only, per problem and language.
 const draftKey = (slug: string, lang: Language) => `skillradar:draft:${slug}:${lang}`
@@ -235,7 +235,8 @@ export default function ProblemPage() {
             <Link to="/practice">← Practice</Link>
           </p>
           <h1>
-            {p.title} {p.status === 'solved' && <span className="badge badge-up">solved</span>}
+            {p.title} {p.origin === 'generated' && <GeneratedBadge />}{' '}
+            {p.status === 'solved' && <span className="badge badge-up">solved</span>}
           </h1>
           <p className="muted">
             <DifficultyBadge d={p.difficulty} /> ·{' '}

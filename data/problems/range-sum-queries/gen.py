@@ -11,7 +11,7 @@ def tests(rng):
     case([42], [(1, 1)])
     for n, q in ((10, 10), (1000, 1000)):
         case([rng.randint(-100, 100) for _ in range(n)], rand_q(n, q))
-    n = q = 50_000
+    n = q = 30_000                                            # 3*10^13: still needs 64-bit
     case([10**9] * n, [(1, n)] * q)
     case([rng.choice((-10**9, 10**9)) for _ in range(n)], [(1, rng.randint(1, n)) for _ in range(q)])
     n = q = 200_000                                           # one test at the limits

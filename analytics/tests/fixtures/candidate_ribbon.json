@@ -1,0 +1,27 @@
+{
+ "slug": "ribbon-gap-pairs",
+ "title": "Ribbon Gap Pairs",
+ "difficulty": "easy",
+ "tags": [
+  "arrays-hashing"
+ ],
+ "statement": "A tailor keeps a box of ribbons and wants to sew two of them end to end so that one is exactly **K** centimetres longer than the other.\n\nGiven the lengths of **n** ribbons, count the unordered pairs of different ribbons whose lengths differ by exactly K. When K is 0 that means pairs of equal length.\n\n### Input\nThe first line has n and K. The second line has n integers, the ribbon lengths.\n\n### Output\nOne integer: the number of pairs.\n\n### Constraints\n- 1 <= n <= 200 000\n- 0 <= K <= 10^9, 0 <= each length <= 10^9\n- The answer can exceed 2^31.\n",
+ "time_limit_ms": 1000,
+ "memory_limit_mb": 256,
+ "checker_mode": "tokens",
+ "float_epsilon": 0,
+ "samples": [
+  {
+   "input": "5 2\n1 3 5 3 7\n",
+   "output": "5\n"
+  },
+  {
+   "input": "4 0\n2 2 2 9\n",
+   "output": "3\n"
+  }
+ ],
+ "intended_solution": "Count lengths in a hash map; for K > 0 add count[x] * count[x + K], for K = 0 add c(c-1)/2. O(n).",
+ "gen_py": "from collections import Counter\n\n\ndef tests(rng):\n    out = []\n\n    def case(n, k, a):\n        out.append(f\"{n} {k}\\n{' '.join(map(str, a))}\\n\")\n\n    case(1, 0, [5])\n    case(2, 0, [3, 3])\n    case(3, 10**9, [0, 10**9, 10**9])\n    for n in (10, 100, 1000):\n        case(n, rng.randint(0, 5), [rng.randint(0, 10) for _ in range(n)])\n    n = 200_000\n    case(n, 0, [42] * n)\n    case(n, 1, [rng.randint(0, 1) for _ in range(n)])\n    case(n, rng.randint(0, 10**9), [rng.randint(0, 10**9) for _ in range(n)])\n    case(n, 3, [rng.randint(0, 1000) for _ in range(n)])\n    return out\n\n\ndef solve(inp):\n    nums = list(map(int, inp.split()))\n    k, a = nums[1], nums[2:]\n    c = Counter(a)\n    if k == 0:\n        total = sum(v * (v - 1) // 2 for v in c.values())\n    else:\n        total = sum(v * c.get(x + k, 0) for x, v in c.items())\n    return f\"{total}\\n\"\n\n\ndef small(rng):\n    out = []\n    for _ in range(200):\n        n = rng.randint(1, 8)\n        a = [rng.randint(0, 6) for _ in range(n)]\n        out.append(f\"{n} {rng.randint(0, 4)}\\n{' '.join(map(str, a))}\\n\")\n    return out\n",
+ "brute_py": "def brute(inp):\n    nums = list(map(int, inp.split()))\n    n, k, a = nums[0], nums[1], nums[2:]\n    count = 0\n    for i in range(n):\n        for j in range(i + 1, n):\n            if abs(a[i] - a[j]) == k:\n                count += 1\n    return f\"{count}\\n\"\n",
+ "solution_cpp": "#include <bits/stdc++.h>\nusing namespace std;\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    int n;\n    long long k;\n    cin >> n >> k;\n    vector<long long> a(n);\n    for (auto& x : a) cin >> x;\n    sort(a.begin(), a.end());\n    long long total = 0;\n    for (int i = 0; i < n; i++) {\n        auto lo = lower_bound(a.begin() + i + 1, a.end(), a[i] + k);\n        auto hi = upper_bound(a.begin() + i + 1, a.end(), a[i] + k);\n        total += hi - lo;\n    }\n    cout << total << \"\\n\";\n}\n"
+}

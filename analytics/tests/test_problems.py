@@ -268,3 +268,10 @@ def test_main_skip_verify_needs_no_judge(monkeypatch):
 
     monkeypatch.setattr(seed.psycopg, "connect", lambda db: Conn())
     assert seed.main(["--skip-verify", "--only", "coin-ways"]) == 0
+
+
+def test_verify_handles_compile_error_without_test_list(judge):
+    url = judge(lambda b: (200, {"verdict": "CE", "timeMillis": 0, "tests": None,
+                                 "compileOutput": "timed out"}))  # fmt: skip
+    with pytest.raises(seed.ProblemError, match="CE: timed out"):
+        seed.verify(_problem(), url.url)

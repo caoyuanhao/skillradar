@@ -15,7 +15,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$BackupDir = 'E:\Northeastern\backups\skillradar',
+    [string]$BackupDir,
     [int]$Keep = 7,
     [string]$Database = 'skillradar',
     [string]$User = 'skillradar',
@@ -26,6 +26,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Where dumps go: -BackupDir, else $env:SKILLRADAR_BACKUP_DIR, else the first
+# line of scripts\backup-dir.local (git-ignored, so a personal path never
+# lands in the repo), else a "skillradar-backups" folder next to the repo.
+. (Join-Path $PSScriptRoot 'backup-dir.ps1')
+$BackupDir = Resolve-BackupDir $BackupDir
 New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
 $logFile = Join-Path $BackupDir 'backup.log'
 

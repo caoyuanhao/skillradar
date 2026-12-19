@@ -11,12 +11,12 @@
 .EXAMPLE
   scripts\restore-db.ps1                       # newest dump -> scratch DB, compare, drop
   scripts\restore-db.ps1 -Keep                 # ... and keep the scratch DB
-  scripts\restore-db.ps1 -File E:\...\x.dump -Target skillradar -Force
+  scripts\restore-db.ps1 -File D:\backups\x.dump -Target skillradar -Force
 #>
 [CmdletBinding()]
 param(
     [string]$File,
-    [string]$BackupDir = 'E:\Northeastern\backups\skillradar',
+    [string]$BackupDir,
     [string]$Target = 'skillradar_restore_check',
     [string]$Source = 'skillradar',
     [switch]$Force,
@@ -27,6 +27,12 @@ param(
     [string]$DbHost = 'postgres',
     [string]$Image = 'pgvector/pgvector:0.8.7-pg16-trixie'
 )
+
+# Where dumps go: -BackupDir, else $env:SKILLRADAR_BACKUP_DIR, else the first
+# line of scripts\backup-dir.local (git-ignored, so a personal path never
+# lands in the repo), else a "skillradar-backups" folder next to the repo.
+. (Join-Path $PSScriptRoot 'backup-dir.ps1')
+$BackupDir = Resolve-BackupDir $BackupDir
 
 $ErrorActionPreference = 'Stop'
 

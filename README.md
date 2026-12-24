@@ -1,34 +1,70 @@
 # SkillRadar
 
-Job-market intelligence and interview prep for tech job seekers. SkillRadar continuously collects and **versions** job postings from public company career boards, then uses them to answer:
+[![CI](https://github.com/caoyuanhao/skillradar/actions/workflows/ci.yml/badge.svg)](https://github.com/caoyuanhao/skillradar/actions/workflows/ci.yml)
 
-1. **What skills does the market want, and how is that changing?**
-2. **How far am I from my target role, and what should I learn first?**
-3. **What changed in the postings I'm watching?**
-4. **What does a company's OA cover, and how should I practice?** (verified AI-generated problems + sandboxed judge)
-5. **How does a company interview, and how am I doing?** (company-style mock interviews + calibrated evaluation)
+**Job-market intelligence and interview prep for software roles, built on ~37,000 open roles from the career boards of 1,769 companies.**
 
-> Status: **P5 – sandboxed judge** done: disposable-container sandbox for C++/Java/Python with security tests, a Kafka submission queue with crash recovery, a problem bank of 12 original problems (each verified by two independent reference solutions in the real sandbox) plus 48 LeetCode references, and a practice page where verdicts arrive live over SSE. P4 personal layer: accounts, résumé → skill profile, learning priorities for a target role, watchlist, application board with JD snapshots, live change notifications (Kafka → SSE) and JD diffs, data export and account deletion. P3 trends: weekly skill aggregates, family-mix-adjusted growth, co-occurrence, company stacks, REST + GraphQL and a React dashboard; findings in the [market report](docs/analysis/skill-market-report.md). P2 skill engine: 394 skills, F1 86.9% on a blind held-out set. P1 ingestion: 1,769 companies across Greenhouse / Lever / Ashby. P6 problem generation: a verified LLM pipeline has added 13 published problems across 13 topics (about $0.16 each). Next: P7 (mock OAs and study plans). See the [design doc](docs/DESIGN.md) for the full plan and milestones.
+SkillRadar collects and versions postings from public Greenhouse, Lever and Ashby boards, extracts the skills each role asks for, and turns them into answers: what the market wants and how that is changing, what to learn next for a target role, what changed in the postings you watch, and how to practise for online assessments on a judge-backed problem bank.
+
+![Skills in demand: share of open roles mentioning each skill, with requirement level, company count and weekly change](docs/images/skills.png)
+
+## Highlights
+
+- **Ingestion pipeline (Go).** 1,769 company boards synced incrementally with adaptive schedules; every change to a posting is stored as a new version and announced through a transactional outbox on Kafka.
+- **Skill engine, measured.** A 394-skill taxonomy, Aho-Corasick matching with requirement levels (required / preferred), and an LLM pass for paraphrased concepts. **F1 86.9% on a blind, hand-labelled held-out set**, with the evaluation reports in [`docs/eval`](docs/eval).
+- **Market trends.** Weekly aggregates with growth adjusted for the mix of job families, skill co-occurrence and company stacks, served over REST and GraphQL to a React dashboard. Findings are in the [market report](docs/analysis/skill-market-report.md).
+- **Sandboxed judge (Go).** Each submission runs in a disposable container: no network, read-only root, an unprivileged user, seccomp, and memory, pid and CPU limits. It supports C++, Java and Python, and a security test suite covers network access, fork bombs, memory exhaustion, output floods and privilege checks. Submissions go through a Kafka queue with crash recovery, and verdicts are pushed to the browser over SSE.
+- **Verified AI-generated problems.** Claude writes the statement, test generator, brute force and an independent C++ solution. A problem is published only after it is stress-tested against the brute force in a sandbox, timed in the real judge (the brute force must fail), checked for similarity and reviewed for ambiguity and reskins, then reviewed by a person. 13 problems have been published so far at about $0.16 each.
+- **Engineering practice.** Six services in four languages, Testcontainers integration tests, event contracts shared by producer and consumer tests, an end-to-end script through nginx, and CI on every push.
+
+| Rising and falling skills | Practice with live verdicts |
+|---|---|
+| ![Rising and falling skills, family-mix adjusted, with weekly sparklines](docs/images/growth.png) | ![A generated problem with an accepted C++ submission and per-test results](docs/images/practice.png) |
+
+## Status
+
+| Phase | | What it delivers |
+|---|---|---|
+| P1 Ingestion | ✅ | Greenhouse / Lever / Ashby connectors, versioning, outbox events |
+| P2 Skill engine | ✅ | Taxonomy, matching, requirement levels, LLM discovery, held-out evaluation |
+| P3 Trends | ✅ | Weekly aggregates, growth, co-occurrence, company stacks, dashboard, market report |
+| P4 Personal layer | ✅ | Accounts, résumé → skill profile, learning priorities, watchlist, application board, live notifications, JD diffs |
+| P5 Judge | ✅ | Sandbox, submission queue, problem bank, practice page with live verdicts |
+| P6 Problem generation | ✅ | LLM generation pipeline with stress, timing, similarity and review gates |
+| P7 OA prep | ⏳ next | Company OA profiles, mastery tracking, spaced repetition, mock OAs |
+| P8–P10 Mock interviews | ⏳ planned | Company-style text and voice interviews with calibrated evaluation |
+| P11 Deployment | ⏳ planned | Kubernetes, Terraform, OpenTelemetry, load tests |
+
+The [design doc](docs/DESIGN.md) (in Chinese) has the full plan, the decisions and their trade-offs, and per-phase implementation notes.
 
 ## Architecture
 
-```
-web (React/TS) ──► core-api (Java/Spring Boot) ──► analytics (Python/FastAPI)
-                         │                         interview (Python/FastAPI)
-                         ▼
-   ingestion (Go) ──► Kafka (Redpanda locally) ──► judge (Go)
-                         │
-   PostgreSQL + pgvector · Redis · S3-compatible storage (SeaweedFS locally)
+```mermaid
+flowchart LR
+    boards["Greenhouse / Lever / Ashby"] --> ingestion["ingestion<br/>Go"]
+    ingestion -- "skills" --> extractor["skill-extractor<br/>Python"]
+    ingestion -- "versioned postings" --> pg[("PostgreSQL<br/>+ pgvector")]
+    ingestion -- "jobs.changed" --> kafka{{"Kafka<br/>(Redpanda)"}}
+    trends["trends-builder<br/>Python"] --> pg
+    web["web<br/>React + TS"] -- "REST / GraphQL / SSE" --> core["core-api<br/>Java · Spring Boot"]
+    core --> pg
+    core --> redis[("Redis")]
+    core --> s3[("S3<br/>SeaweedFS")]
+    core -- "judge.requests" --> kafka
+    kafka -- "judge.requests" --> judge["judge<br/>Go"]
+    judge --> sandbox[["disposable<br/>containers"]]
+    judge -- "judge.results" --> kafka
+    kafka -- "jobs.changed · judge.results" --> core
 ```
 
 | Service | Language | Port (host) | Health | Responsibility |
 |---|---|---|---|---|
-| `core-api` | Java 25 · Spring Boot 4 | 8080 | `/actuator/health` | Users, watchlist, applications, notifications, readiness |
-| `ingestion` | Go | 8081 | `/healthz` `/readyz` | Connectors, incremental sync, versioning, skill matching |
-| `judge` | Go | 8082 (localhost only) | `/healthz` `/readyz` | Sandboxed code execution (C++, Java, Python) |
-| `analytics` | Python 3.12 · FastAPI | 8001 | `/healthz` `/readyz` | Skills, trends, resume, OA practice, agent, MCP |
-| `interview` | Python 3.12 · FastAPI | 8002 | `/healthz` `/readyz` | Mock interviews, evaluation, voice |
-| `web` | TypeScript · React 19 | 5173 (dev) / 3000 (container) | — | Market dashboard (skills, growth, co-occurrence, company stacks) and personal pages (profile, priorities, board, watchlist, notifications), practice (problem bank, editor, live verdicts) |
+| `core-api` | Java 25 · Spring Boot 4 | 8080 | `/actuator/health` | Accounts, résumés, watchlist, applications, notifications, problems and submissions, trends API |
+| `ingestion` | Go | 8081 | `/healthz` `/readyz` | Connectors, incremental sync, versioning, outbox relay |
+| `judge` | Go | 8082 (localhost only) | `/healthz` `/readyz` | Sandboxed code execution (C++, Java, Python), submission worker |
+| `analytics` | Python 3.12 · FastAPI | 8001 | `/healthz` `/readyz` | Skill extraction, trends, problem seeding and generation |
+| `interview` | Python 3.12 · FastAPI | 8002 | `/healthz` `/readyz` | Mock interviews (planned, P8; a health-check skeleton for now) |
+| `web` | TypeScript · React 19 | 5173 (dev) / 3000 (container) | — | Market dashboard, personal pages, practice (problem bank, editor, live verdicts) |
 
 ## Quick start
 
@@ -214,3 +250,7 @@ deploy/server/   always-on collector on a small VM
 ## Data & ethics
 
 SkillRadar uses only public ATS job-board APIs, official company material, permissively licensed datasets and voluntary user reports. It does **not** scrape sites that prohibit it, does **not** collect or redistribute real OA/interview questions, and provides **no** real-time assistance during actual interviews or assessments. It is a practice tool.
+
+## License
+
+The code is released under the [MIT License](LICENSE). Job posting text belongs to the companies that published it and is not included in this repository.

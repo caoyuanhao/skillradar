@@ -1,0 +1,30 @@
+title: Library Display Stand Pairs
+difficulty: easy
+tags:
+- two-pointers
+- sorting
+time_limit_ms: 1000
+memory_limit_mb: 256
+checker:
+  mode: tokens
+samples:
+- input: "5 10\n3 7 5 2 8\n"
+  output: "6\n"
+- input: "1 5\n3\n"
+  output: "0\n"
+- input: "4 4\n2 2 2 2\n"
+  output: "6\n"
+technique: two-pointers/sorted-pair-search
+origin: generated
+reviewed: true
+generation:
+  prompt_version: gen-v3
+  model: claude-opus-5-5
+  request_id: df299fe3ab0f
+  attempts: 2
+  setting: a public library
+  intended_solution: Sort the thicknesses and place one pointer at each end. If a[i] + a[j] <= W, then
+    a[i] pairs with every element in positions i+1..j, so add j - i and advance i; otherwise a[j] is too
+    thick for any remaining partner, so decrease j. Total time O(n log n) for sorting plus O(n) for the
+    scan.
+  created: '2026-12-19'

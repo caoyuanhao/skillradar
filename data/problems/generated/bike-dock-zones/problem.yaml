@@ -1,0 +1,30 @@
+title: Bike Dock Service Zones
+difficulty: easy
+tags:
+- dfs
+- graphs
+time_limit_ms: 1000
+memory_limit_mb: 256
+checker:
+  mode: tokens
+samples:
+- input: "4 5\n12..3\n.1..4\n....5\n7.8..\n"
+  output: "4 12\n"
+- input: "2 3\n...\n...\n"
+  output: "0 0\n"
+- input: "2 2\n9.\n.9\n"
+  output: "2 9\n"
+technique: dfs/flood-fill
+origin: generated
+reviewed: true
+generation:
+  prompt_version: gen-v3
+  model: claude-opus-5-5
+  request_id: 08894b4e04d4
+  attempts: 1
+  setting: a bike-sharing network
+  intended_solution: Treat station blocks as nodes of a grid graph with edges between side-adjacent stations.
+    Scan every cell; whenever an unvisited station is found, start a new zone and flood-fill it with an
+    explicit stack (iterative DFS), summing the digits of the cells reached and tracking the maximum sum.
+    Each cell is visited once, so the total time is O(n*m).
+  created: '2026-12-19'

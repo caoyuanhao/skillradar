@@ -16,7 +16,7 @@ samples:
   output: "0 1\n"
 technique: sliding-window/fixed-window
 origin: generated
-reviewed: false
+reviewed: true
 generation:
   prompt_version: gen-v2
   model: claude-opus-5-5

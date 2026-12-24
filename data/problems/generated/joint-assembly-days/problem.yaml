@@ -1,0 +1,29 @@
+title: Joint Assembly Days
+difficulty: easy
+tags:
+- math
+time_limit_ms: 1000
+memory_limit_mb: 256
+checker:
+  mode: tokens
+samples:
+- input: "3 30\n2 3 5\n"
+  output: "1\n"
+- input: "2 100\n4 6\n"
+  output: "8\n"
+- input: "2 10\n7 11\n"
+  output: "0\n"
+technique: math/gcd-lcm
+origin: generated
+reviewed: true
+generation:
+  prompt_version: gen-v3
+  model: claude-opus-5-5
+  request_id: ac7638aff6de
+  attempts: 1
+  setting: a school timetable office
+  intended_solution: A day d works exactly when it is a multiple of every p_i, i.e. a multiple of L =
+    lcm(p_1, ..., p_n), so the answer is floor(D / L). Fold the lcm one value at a time using L = L /
+    gcd(L, p) * p, stopping early (answer 0) as soon as L exceeds D; this keeps numbers bounded and runs
+    in O(n log max p).
+  created: '2026-12-19'

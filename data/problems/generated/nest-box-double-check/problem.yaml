@@ -1,0 +1,30 @@
+title: Nest Box Double Check
+difficulty: easy
+tags:
+- bit-manipulation
+- math
+time_limit_ms: 1000
+memory_limit_mb: 256
+checker:
+  mode: tokens
+samples:
+- input: "4\n1 5\n3 7\n1 2\n6 6\n"
+  output: "7\n"
+- input: "1\n42 42\n"
+  output: "42\n"
+- input: "3\n1 1000000000\n1 1000000000\n999999999 999999999\n"
+  output: "999999999\n"
+technique: bit-manipulation/xor-tricks
+origin: generated
+reviewed: true
+generation:
+  prompt_version: gen-v3
+  model: claude-opus-5-5
+  request_id: 162c4d67262d
+  attempts: 2
+  setting: a wildlife survey
+  intended_solution: XOR together every box number of every report. Pairs of equal numbers cancel, so
+    the result is the box covered an odd number of times. The XOR of a block l..r equals F(r) ^ F(l-1),
+    where F(n) = 1^2^...^n is n, 1, n+1 or 0 depending on n mod 4. That makes each report O(1) and the
+    whole solution O(m).
+  created: '2026-12-19'

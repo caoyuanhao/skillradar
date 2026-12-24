@@ -1,0 +1,31 @@
+title: Session Musician Lineups
+difficulty: medium
+tags:
+- backtracking
+- bit-manipulation
+time_limit_ms: 1000
+memory_limit_mb: 256
+checker:
+  mode: tokens
+samples:
+- input: "4 3 10 1\n3 1 1\n4 2 2 3\n5 2 1 2\n2 1 3\n1 3\n"
+  output: "4\n"
+- input: "2 2 100 0\n5 0\n7 2 1 2\n"
+  output: "2\n"
+- input: "1 1 4 0\n5 1 1\n"
+  output: "0\n"
+technique: backtracking/subset-search
+origin: generated
+reviewed: true
+generation:
+  prompt_version: gen-v3
+  model: claude-opus-5-5
+  request_id: 436f80c49fef
+  attempts: 1
+  setting: a recording studio
+  intended_solution: Backtrack over the musicians in order, deciding to include or skip each one, while
+    tracking the total fee, the parts covered so far (as a bitmask) and the chosen set (as a bitmask).
+    Prune a branch as soon as the fee exceeds B, when the next musician refuses to work with someone already
+    chosen, or when the covered parts together with every part held by the remaining musicians still miss
+    a required part. At most 2^(n+1) states are visited, so the time is O(2^n) with O(1) work per state.
+  created: '2026-12-19'

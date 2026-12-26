@@ -1,0 +1,258 @@
+package com.skillradar.core.practice;
+
+import java.sql.Array;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.skillradar.core.practice.StudyPlanner.Candidate;
+
+/**
+ * Timed mock exams: start one (problems picked by {@link MockExamComposer}),
+ * submit to its problems as usual (submissions made before the end are tagged
+ * with the exam, see {@link SubmissionService#create}), finish it or let the
+ * time run out, then read the report.
+ *
+ * <p>An exam whose time is up is marked finished on the next read, so nothing
+ * has to run at the deadline. The report is always computed from the tagged
+ * submissions, so submissions still being judged when the exam ends count
+ * once they finish. Each problem scores 100 × the best share of tests passed
+ * (partial credit); exam submissions also count toward mastery like any other.
+ */
+@Service
+public class MockExamService {
+
+    public static final int MIN_MINUTES = 15;
+    public static final int MAX_MINUTES = 240;
+
+    public static class Conflict extends RuntimeException {
+        public Conflict(String m) {
+            super(m);
+        }
+    }
+
+    public record ExamProblem(
+            int position, long problemId, String slug, String title, String difficulty, List<String> tags,
+            int points, Integer passed, Integer total, int attempts, int pending, boolean solved,
+            /* first AC, seconds after the start */ Long solvedAfterSeconds) {}
+
+    public record Topic(String tag, String name, double rating, double mastery) {}
+
+    public record Exam(
+            long id, String status, int minutes, List<String> focus, Instant startedAt, Instant endsAt,
+            Instant finishedAt, long remainingSeconds, List<ExamProblem> problems, int score, int maxScore,
+            int solved, List<Topic> topics) {}
+
+    public record ExamSummary(
+            long id, String status, int minutes, Instant startedAt, Instant finishedAt, int questions, int solved,
+            int score, int maxScore) {}
+
+    private final JdbcClient db;
+    private final TransactionTemplate tx;
+
+    public MockExamService(JdbcClient db, TransactionTemplate tx) {
+        this.db = db;
+        this.tx = tx;
+    }
+
+    /** Marks the user's exams whose time is up as finished, at their end time. */
+    void finishExpired(long userId) {
+        db.sql("""
+                        UPDATE practice.mock_exams SET finished_at = ends_at
+                        WHERE user_id = ? AND finished_at IS NULL AND ends_at <= now()""")
+                .param(userId).update();
+    }
+
+    public Exam start(long userId, int questions, int minutes, Set<String> focus) {
+        if (questions < MockExamComposer.MIN_QUESTIONS || questions > MockExamComposer.MAX_QUESTIONS) {
+            throw new IllegalArgumentException("questions must be between %d and %d"
+                    .formatted(MockExamComposer.MIN_QUESTIONS, MockExamComposer.MAX_QUESTIONS));
+        }
+        if (minutes < MIN_MINUTES || minutes > MAX_MINUTES) {
+            throw new IllegalArgumentException("minutes must be between %d and %d".formatted(MIN_MINUTES, MAX_MINUTES));
+        }
+        Map<String, Double> ratings = ratings(userId);
+        for (String t : focus) {
+            if (!ratings.containsKey(t)) {
+                throw new IllegalArgumentException("unknown topic: " + t);
+            }
+        }
+        finishExpired(userId);
+        Long id;
+        try {
+            id = tx.execute(s -> create(userId, questions, minutes, focus, ratings));
+        } catch (DuplicateKeyException e) { // a concurrent start won the one-active-exam index
+            throw new Conflict("finish your current mock exam first");
+        }
+        return get(userId, id).orElseThrow();
+    }
+
+    private long create(long userId, int questions, int minutes, Set<String> focus, Map<String, Double> ratings) {
+        if (db.sql("SELECT 1 FROM practice.mock_exams WHERE user_id = ? AND finished_at IS NULL")
+                .param(userId).query().listOfRows().size() > 0) {
+            throw new Conflict("finish your current mock exam first");
+        }
+        // Unsolved problems that can be judged here.
+        List<Candidate> candidates = db.sql("""
+                        SELECT p.id, p.slug, p.title, p.difficulty, p.tags, p.rating_offset
+                        FROM practice.problems p
+                        WHERE p.status = 'published' AND p.origin <> 'external' AND cardinality(p.tags) > 0
+                          AND EXISTS (SELECT 1 FROM practice.test_cases t WHERE t.problem_id = p.id)
+                          AND NOT EXISTS (SELECT 1 FROM practice.problem_progress g
+                                          WHERE g.problem_id = p.id AND g.user_id = ? AND g.solved_at IS NOT NULL)
+                          AND NOT EXISTS (SELECT 1 FROM practice.submissions s
+                                          WHERE s.problem_id = p.id AND s.user_id = ? AND s.verdict = 'AC')""")
+                .params(userId, userId)
+                .query((rs, i) -> new Candidate(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                        strings(rs.getArray(5)), rs.getDouble(6), true, null, null))
+                .list();
+        Set<Long> seen = new HashSet<>(db.sql("""
+                        SELECT problem_id FROM practice.submissions WHERE user_id = ?
+                        UNION
+                        SELECT ep.problem_id FROM practice.mock_exam_problems ep
+                        JOIN practice.mock_exams e ON e.id = ep.exam_id WHERE e.user_id = ?""")
+                .params(userId, userId).query(Long.class).list());
+        List<Candidate> picks = MockExamComposer.compose(questions, candidates, ratings, focus, seen);
+        if (picks.size() < questions) {
+            throw new Conflict(picks.isEmpty()
+                    ? "no unsolved problems left for these topics"
+                    : "only %d unsolved problems left for these topics; ask for fewer questions".formatted(picks.size()));
+        }
+        long id = db.sql("""
+                        INSERT INTO practice.mock_exams (user_id, minutes, focus, ends_at)
+                        VALUES (?, ?, ?, now() + make_interval(mins => ?)) RETURNING id""")
+                .params(userId, minutes, focus.stream().sorted().toArray(String[]::new), minutes)
+                .query(Long.class).single();
+        for (int i = 0; i < picks.size(); i++) {
+            db.sql("INSERT INTO practice.mock_exam_problems (exam_id, position, problem_id) VALUES (?, ?, ?)")
+                    .params(id, i + 1, picks.get(i).id()).update();
+        }
+        return id;
+    }
+
+    /** Ends the exam now (no-op if it already ended). Empty if it isn't the user's. */
+    public Optional<Exam> finish(long userId, long id) {
+        db.sql("""
+                        UPDATE practice.mock_exams SET finished_at = least(now(), ends_at)
+                        WHERE id = ? AND user_id = ? AND finished_at IS NULL""")
+                .params(id, userId).update();
+        return get(userId, id);
+    }
+
+    public Optional<Exam> active(long userId) {
+        finishExpired(userId);
+        return db.sql("SELECT id FROM practice.mock_exams WHERE user_id = ? AND finished_at IS NULL")
+                .param(userId).query(Long.class).optional()
+                .flatMap(id -> get(userId, id));
+    }
+
+    public Optional<Exam> get(long userId, long id) {
+        finishExpired(userId);
+        record Row(long id, int minutes, List<String> focus, Instant startedAt, Instant endsAt, Instant finishedAt) {}
+        Optional<Row> row = db.sql("""
+                        SELECT id, minutes, focus, started_at, ends_at, finished_at
+                        FROM practice.mock_exams WHERE id = ? AND user_id = ?""")
+                .params(id, userId)
+                .query((rs, i) -> new Row(rs.getLong(1), rs.getInt(2), strings(rs.getArray(3)),
+                        rs.getTimestamp(4).toInstant(), rs.getTimestamp(5).toInstant(),
+                        rs.getTimestamp(6) == null ? null : rs.getTimestamp(6).toInstant()))
+                .optional();
+        if (row.isEmpty()) {
+            return Optional.empty();
+        }
+        Row e = row.get();
+        // Per problem: the best submission by share of tests passed, attempts, pending, first AC.
+        List<ExamProblem> problems = db.sql("""
+                        SELECT ep.position, p.id, p.slug, p.title, p.difficulty, p.tags,
+                               best.passed, best.total,
+                               (SELECT count(*) FROM practice.submissions s WHERE s.mock_exam_id = ep.exam_id
+                                  AND s.problem_id = p.id)::int AS attempts,
+                               (SELECT count(*) FROM practice.submissions s WHERE s.mock_exam_id = ep.exam_id
+                                  AND s.problem_id = p.id AND s.status <> 'done')::int AS pending,
+                               (SELECT min(s.created_at) FROM practice.submissions s WHERE s.mock_exam_id = ep.exam_id
+                                  AND s.problem_id = p.id AND s.verdict = 'AC') AS first_ac
+                        FROM practice.mock_exam_problems ep
+                        JOIN practice.problems p ON p.id = ep.problem_id
+                        LEFT JOIN LATERAL (
+                            SELECT s.passed, s.total FROM practice.submissions s
+                            WHERE s.mock_exam_id = ep.exam_id AND s.problem_id = p.id AND s.status = 'done'
+                              AND s.total > 0
+                            ORDER BY s.passed::float / s.total DESC, s.created_at LIMIT 1) best ON true
+                        WHERE ep.exam_id = ?
+                        ORDER BY ep.position""")
+                .param(e.id())
+                .query((rs, i) -> {
+                    Integer passed = (Integer) rs.getObject(7);
+                    Integer total = (Integer) rs.getObject(8);
+                    Timestamp ac = rs.getTimestamp(11);
+                    int points = passed == null || total == null ? 0 : (int) Math.floor(100.0 * passed / total);
+                    return new ExamProblem(rs.getInt(1), rs.getLong(2), rs.getString(3), rs.getString(4),
+                            rs.getString(5), strings(rs.getArray(6)), points, passed, total, rs.getInt(9),
+                            rs.getInt(10), ac != null,
+                            ac == null ? null : Duration.between(e.startedAt(), ac.toInstant()).toSeconds());
+                })
+                .list();
+
+        Set<String> tags = new LinkedHashSet<>();
+        problems.forEach(p -> tags.addAll(p.tags()));
+        List<Topic> topics = new ArrayList<>();
+        if (!tags.isEmpty()) {
+            topics = db.sql("""
+                            SELECT t.slug, t.name, coalesce(m.rating, ?) FROM practice.tags t
+                            LEFT JOIN practice.mastery m ON m.tag = t.slug AND m.user_id = ?
+                            WHERE t.slug = ANY (?) ORDER BY t.sort""")
+                    .params(MasteryMath.START, userId, tags.toArray(String[]::new))
+                    .query((rs, i) -> new Topic(rs.getString(1), rs.getString(2), rs.getDouble(3),
+                            MasteryMath.mastery(rs.getDouble(3))))
+                    .list();
+        }
+        boolean active = e.finishedAt() == null;
+        long remaining = active ? Math.max(0, Duration.between(Instant.now(), e.endsAt()).toSeconds()) : 0;
+        int score = problems.stream().mapToInt(ExamProblem::points).sum();
+        int solved = (int) problems.stream().filter(ExamProblem::solved).count();
+        return Optional.of(new Exam(e.id(), active ? "active" : "finished", e.minutes(), e.focus(), e.startedAt(),
+                e.endsAt(), e.finishedAt(), remaining, problems, score, 100 * problems.size(), solved, topics));
+    }
+
+    public List<ExamSummary> list(long userId, int limit) {
+        finishExpired(userId);
+        List<Long> ids = db.sql("""
+                        SELECT id FROM practice.mock_exams WHERE user_id = ? ORDER BY started_at DESC, id DESC LIMIT ?""")
+                .params(userId, Math.clamp(limit, 1, 100)).query(Long.class).list();
+        return ids.stream().map(id -> get(userId, id).orElseThrow())
+                .map(x -> new ExamSummary(x.id(), x.status(), x.minutes(), x.startedAt(), x.finishedAt(),
+                        x.problems().size(), x.solved(), x.score(), x.maxScore()))
+                .toList();
+    }
+
+    private Map<String, Double> ratings(long userId) {
+        Map<String, Double> ratings = new LinkedHashMap<>();
+        db.sql("""
+                        SELECT t.slug, coalesce(m.rating, ?) FROM practice.tags t
+                        LEFT JOIN practice.mastery m ON m.tag = t.slug AND m.user_id = ?
+                        ORDER BY t.sort""")
+                .params(MasteryMath.START, userId)
+                .query((rs, i) -> ratings.put(rs.getString(1), rs.getDouble(2)))
+                .list();
+        return ratings;
+    }
+
+    private static List<String> strings(Array a) throws SQLException {
+        return a == null ? List.of() : Arrays.asList((String[]) a.getArray());
+    }
+}

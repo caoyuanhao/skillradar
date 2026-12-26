@@ -31,7 +31,7 @@ import java.util.function.Function;
  *   <li>freq(t | company): from company OA profiles once they exist (P7.2);
  *       until then every topic weighs the same.</li>
  *   <li>fit: how close the predicted chance of solving it, E, is to 0.6, the
- *       "hard but doable" zone: 0.3 + 0.7 × exp(−((E − 0.6) / 0.25)²). It mostly
+ *       "hard but doable" zone: 0.5 + 0.5 × exp(−((E − 0.6) / 0.25)²). It mostly
  *       picks among problems of one topic; the floor keeps it from overruling
  *       weakness (a stretch problem in a weak topic still beats an easy win in
  *       a strong one).</li>
@@ -49,7 +49,7 @@ public final class StudyPlanner {
     public static final int DEFAULT_DAYS = 7;
     public static final double TARGET_SUCCESS = 0.6;
     /** Floor of fit, so a stretch problem in a weak topic still beats an easy win in a strong one. */
-    public static final double MIN_FIT = 0.3;
+    public static final double MIN_FIT = 0.5;
     public static final double SPREAD = 0.7;
     public static final double EXTERNAL_FACTOR = 0.8;
 

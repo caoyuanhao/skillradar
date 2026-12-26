@@ -89,8 +89,10 @@ const done = detail({
 
 let submission: SubmissionDetail
 
-function routes(p: ProblemDetail = problem): Handler {
+function routes(p: ProblemDetail = problem, activeExam: unknown = undefined): Handler {
   return (path, init) => {
+    if (path === '/api/v1/mock-exams/active') return activeExam
+    if (path.endsWith('/done')) return undefined
     if (path === '/api/v1/problem-tags') return [{ slug: 'arrays-hashing', name: 'Arrays & hashing', problems: 3 }]
     if (path.startsWith('/api/v1/problems/')) return p
     if (path === '/api/v1/submissions' && init?.method === 'POST') return summary()
@@ -296,6 +298,29 @@ describe('ProblemPage', () => {
     expect(link.getAttribute('href')).toBe('https://leetcode.com/problems/two-sum/')
     expect(link.getAttribute('rel')).toContain('noopener')
     expect(screen.queryByRole('textbox')).toBeNull()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Mark done' }))
+    await waitFor(() =>
+      expect(server.calls).toContainEqual(
+        expect.objectContaining({ path: '/api/v1/me/problems/pair-sum-count/done', init: { method: 'PUT' } }),
+      ),
+    )
+  })
+
+  it('shows the exam clock when the problem is part of the exam in progress', async () => {
+    const exam = { id: 7, status: 'active', remainingSeconds: 600, problems: [{ problemId: 9 }] }
+    server.handle = routes(problem, exam)
+    await renderPage()
+    expect((await screen.findByRole('timer')).textContent).toMatch(/^(10:00|9:5\d)$/)
+    expect(screen.getByRole('link', { name: 'Back to the exam' }).getAttribute('href')).toBe('/me/mock')
+  })
+
+  it('shows no exam clock for other problems', async () => {
+    server.handle = routes(problem, { id: 7, status: 'active', remainingSeconds: 600, problems: [{ problemId: 1 }] })
+    await renderPage()
+    await screen.findByText('Matching Crate Pairs')
+    await waitFor(() => expect(server.calls.some((c) => c.path === '/api/v1/mock-exams/active')).toBe(true))
+    expect(screen.queryByRole('timer')).toBeNull()
   })
 
   it('reports a missing problem', async () => {

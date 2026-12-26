@@ -11,10 +11,12 @@ import {
   useProblemTags,
   useSubmission,
   useSubmissionPush,
+  useMarkDone,
   useSubmit,
 } from '../api/practice'
 import { useAuth } from '../auth/AuthContext'
 import { Card, Loading } from '../components/common'
+import { ExamBanner } from '../components/ExamClock'
 import { Markdown } from '../components/Markdown'
 import { DifficultyBadge, GeneratedBadge } from './ProblemsPage'
 
@@ -220,6 +222,22 @@ function Workspace({ p }: { p: ProblemDetail }) {
   )
 }
 
+/** External problems can't be judged here; signed-in users mark them done by hand. */
+function MarkDone({ slug, done }: { slug: string; done: boolean }) {
+  const { status } = useAuth()
+  const mark = useMarkDone()
+  if (status !== 'signed-in') return null
+  return (
+    <p className="small">
+      {done ? 'Marked done. ' : 'Solved it there? '}
+      <button type="button" className="small" disabled={mark.isPending} onClick={() => mark.mutate({ slug, done: !done })}>
+        {done ? 'Undo' : 'Mark done'}
+      </button>{' '}
+      <span className="muted">Self-reported: it leaves your study plan but doesn't change your topic ratings.</span>
+    </p>
+  )
+}
+
 export default function ProblemPage() {
   const { slug = '' } = useParams()
   const q = useProblem(slug)
@@ -245,6 +263,7 @@ export default function ProblemPage() {
           </p>
         </div>
       </header>
+      <ExamBanner problemId={p.id} />
       {!p.judgeable ? (
         <Card>
           <p>
@@ -253,6 +272,7 @@ export default function ProblemPage() {
               {p.sourceLabel ?? p.externalUrl} ↗
             </a>
           </p>
+          <MarkDone slug={p.slug} done={p.status === 'solved'} />
         </Card>
       ) : (
         <div className="solve">

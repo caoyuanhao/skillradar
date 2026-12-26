@@ -110,9 +110,14 @@ public class SubmissionService {
             throw new TooMany("at most " + perMinute + " submissions a minute");
         }
         long id = db.sql("""
-                        INSERT INTO practice.submissions (user_id, problem_id, language, source)
-                        VALUES (?, ?, ?, ?) RETURNING id""")
-                .params(userId, problemId, language, source).query(Long.class).single();
+                        INSERT INTO practice.submissions (user_id, problem_id, language, source, mock_exam_id)
+                        VALUES (?, ?, ?, ?, (
+                            -- part of the user's mock exam if it is one of its problems and time isn't up
+                            SELECT e.id FROM practice.mock_exams e
+                            JOIN practice.mock_exam_problems ep ON ep.exam_id = e.id AND ep.problem_id = ?
+                            WHERE e.user_id = ? AND e.finished_at IS NULL AND now() < e.ends_at))
+                        RETURNING id""")
+                .params(userId, problemId, language, source, problemId, userId).query(Long.class).single();
         queue.enqueueAfterCommit(id);
         return summary(userId, id).orElseThrow();
     }

@@ -21,6 +21,8 @@ const ProblemsPage = lazy(() => import('./pages/ProblemsPage'))
 const ProblemPage = lazy(() => import('./pages/ProblemPage'))
 const ProgressPage = lazy(() => import('./pages/ProgressPage'))
 const PlanPage = lazy(() => import('./pages/PlanPage'))
+const MockExamsPage = lazy(() => import('./pages/MockExamPage'))
+const MockExamReportPage = lazy(() => import('./pages/MockExamPage').then((m) => ({ default: m.MockExamReportPage })))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -39,6 +41,7 @@ const MINE = [
   ['/me/priorities', 'Learn next'],
   ['/me/progress', 'Progress'],
   ['/me/plan', 'Study plan'],
+  ['/me/mock', 'Mock exams'],
   ['/board', 'Applications'],
   ['/watchlist', 'Watchlist'],
 ] as const
@@ -92,6 +95,8 @@ export default function App() {
                 <Route path="/me/priorities" element={mine(<PrioritiesPage />)} />
                 <Route path="/me/progress" element={mine(<ProgressPage />)} />
                 <Route path="/me/plan" element={mine(<PlanPage />)} />
+                <Route path="/me/mock" element={mine(<MockExamsPage />)} />
+                <Route path="/me/mock/:id" element={mine(<MockExamReportPage />)} />
                 <Route path="/board" element={mine(<BoardPage />)} />
                 <Route path="/watchlist" element={mine(<WatchlistPage />)} />
                 <Route path="/jobs/:id/diff" element={mine(<DiffPage />)} />

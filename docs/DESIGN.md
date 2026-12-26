@@ -336,7 +336,7 @@ type Connector interface {
 - 输入：申请看板上状态为 wishlist / applied / oa 且有 OA 截止日的申请；26 个题型的 rating；未做出的已发布题（站内题 + LeetCode 外链题）；`problem_progress` 中的到期复习。
 - 范围：排到最后一个截止日的前一天（截止日在今天则只排今天，最长 28 天）；没有截止日则排 7 天。
 - 每天：① 先排到期复习（最早到期的优先，每次 15 分钟；放不下的顺延，计划末仍放不下的计数提示）；② 剩余时间按得分贪心选新题，直到放不下（用时估计 easy 20 / medium 35 / hard 50 分钟）。
-- 得分：题型优先级 `Σ_截止日 w × freq(题型 | 公司) × (1 − mastery) × 0.7^已排该题型题数`，w = 1/(1 + 剩余天数/7)，截止日当天起该截止日不再计入；无截止日时用一个 w = 1 的通用目标。题目得分 = Σ 标签权重（第一个 1，其余 0.5）× 题型优先级 × fit × 外链题 0.8。fit = 0.3 + 0.7·exp(−((E − 0.6)/0.25)²)，E 为预测通过率，偏好“有难度但做得出”的题；下限 0.3 使它主要在同题型内挑题，不会压过“补弱项”（测试中发现：没有下限时，弱项只有一道 E = 0.12 的题，会输给强项里 E = 0.76 的题）。外链题打 0.8 折，因为做了也不更新掌握度。
+- 得分：题型优先级 `Σ_截止日 w × freq(题型 | 公司) × (1 − mastery) × 0.7^已排该题型题数`，w = 1/(1 + 剩余天数/7)，截止日当天起该截止日不再计入；无截止日时用一个 w = 1 的通用目标。题目得分 = Σ 标签权重（第一个 1，其余 0.5）× 题型优先级 × fit × 外链题 0.8。fit = 0.5 + 0.5·exp(−((E − 0.6)/0.25)²)，E 为预测通过率，偏好“有难度但做得出”的题；下限 0.5 使它主要在同题型内挑题（最多差 2 倍），不会压过“补弱项”（测试中发现：没有下限时，弱项只有一道 E = 0.12 的题，会输给强项里 E = 0.76 的题；下限 0.3 时，rating 1000 的弱项仍会输给 1500 的强项）。外链题打 0.8 折，因为做了也不更新掌握度。
 - 排入的新题假定会做出，按 SM-2 在 +1 天和 +7 天排复习（外链题不排）。
 - freq(题型 | 公司) 来自 P7.2 公司 OA 画像；画像尚无数据来源，目前所有题型等权（`uniformTopics: true`，页面会说明）。接口已留好：`Input.topicWeights` 为公司 → 题型权重的函数，单元测试覆盖了有画像时只排画像内题型。
 - 外链题本站无法判题，新增“标记完成”：`PUT/DELETE /api/v1/me/problems/{slug}/done`，只对 `origin = external` 有效（站内题返回 400），写入 `problem_progress`（`self_reported = true`，有 solved_at、无复习、不改 rating）；题单状态显示为已做出，计划不再推荐。
@@ -346,6 +346,18 @@ type Connector interface {
 - 未做：v2 整数规划（OR-Tools，加题型多样性等硬约束）、截止前一天安排模拟考（P7.4）、按用户时区切日。
 
 **6g. 模拟考**：按公司画像组卷（生成题 + 题库），限时、禁看提示，结束后出报告并更新掌握度。
+
+**实现情况（P7.4 模拟考）**：
+- 组卷（纯函数 `MockExamComposer`）：候选为未做出、可判题（有测试）的已发布题；得分与排程相同（弱项、E≈0.6、题型分散，复用 `StudyPlanner.score`），做过或在以前考试中出现过的题打五折，使每次考试尽量是新题；选出后按题目 rating 从易到难排列。可指定题型（`focus`），否则按全部题型的弱项。公司画像（P7.2）未就绪，暂不按公司组卷。
+- 规模：1–4 题、15–240 分钟（默认 2 题 60 分钟）；同一用户同时只能有一场进行中（部分唯一索引兜底并发）；剩余可选题不足时返回 409 并说明。
+- 数据（V10）：`practice.mock_exams`（minutes、focus、started_at、ends_at、finished_at）、`mock_exam_problems`（顺序）；`practice.submissions.mock_exam_id`。提交时在同一条 INSERT 里判断：该题属于用户进行中且未到时的考试，就关联到这场考试；超时后的提交是普通提交。
+- 结束：主动交卷，或到时自动结束——不需要定时任务，任何读取时把 `ends_at` 已过的考试记为在 `ends_at` 结束。到时前已提交、交卷时仍在判的提交照样计分（报告每次由提交现算）。
+- 计分：每题 100 × 最好一次提交的通过测试比例（部分分），另报首次 AC 距开考的用时、提交次数、待判数；报告附相关题型的当前掌握度。考试中的提交照常进入 Elo / SM-2（不单独加权）；没做出的题仍留在学习计划里。
+- “禁看提示”：本站题目本来就没有提示或题解；未做限制浏览器其他页面（无法可靠做到）。
+- 接口：`POST /api/v1/mock-exams`、`GET /mock-exams`（历史）、`GET /mock-exams/active`（无则 204）、`GET /mock-exams/{id}`、`POST /mock-exams/{id}/finish`。考试随账号导出、级联删除。
+- 前端 `/me/mock`：开考表单（题数、时长、题型）与历史成绩；进行中显示倒计时（按服务器返回的剩余秒数计时，不依赖本地时钟；归零即刷新）、每题状态、二次确认交卷；`/me/mock/{id}` 报告。做题页若属于进行中的考试，顶部显示倒计时横幅；外链题页增加 “Mark done”。
+- 测试：组卷单元测试 5 个；集成测试 4 个（完整考试与部分分、考试外提交与交卷后提交不计入、同时只能一场、超时自动结束且可再开、参数校验与题量不足、已做出的题不入卷、隐私与导出）。本地端到端（真实判题）：两道 easy，标准解 15/15 得 100、错误解 0/7 得 0，报告 100/200。
+- 未做：按公司画像组卷（等 P7.2）、考试中禁止查看本人历史提交、更细的报告（逐用例错误类型统计）。
 
 ### ⑦ 面试情报与模拟面试
 
@@ -443,6 +455,8 @@ problem_progress(user_id, problem_id, attempts, solved_at, easiness,
                  repetitions, interval_days, due_on, reviews)                -- ✅ P7.1 SM-2
 rated_submissions(submission_id, kind, rated_at)                            -- ✅ 每次提交只计一次
 study_settings(user_id, daily_minutes)                                      -- ✅ P7.3（计划本身不入库，读取时现算）
+mock_exams(id, user_id, minutes, focus, started_at, ends_at, finished_at)    -- ✅ P7.4
+mock_exam_problems(exam_id, position, problem_id); submissions.mock_exam_id -- ✅ P7.4
 oa_profiles(id, company_id, role_category, platform, num_questions, duration_min,
             tag_distribution jsonb, difficulty_distribution jsonb, sample_size, sources jsonb)
 oa_reports(id, user_id, company_id, role_category, payload jsonb, created_at)  -- 仅标签
@@ -485,7 +499,8 @@ stories(id, user_id, title, situation, task, action, result, themes[], value_tag
 | 个人 ✅ | `POST/GET /resumes` `GET /me/skills` `PUT/DELETE /me/skills/{id}` `GET/PUT /me/preferences` `GET /me/priorities` `CRUD /watchlist` `CRUD /applications` `GET /me/export` `DELETE /me` |
 | 通知 ✅ | `GET /notifications` `GET /notifications/unread-count` `POST /notifications/read` `GET /notifications/stream`（SSE） |
 | 练习 ✅ | `GET /problems` `GET /problems/{slug}` `GET /problem-tags` `POST /submissions` `GET /submissions/{id}` `GET /me/mastery` `GET /me/reviews?days=` `GET /me/study-plan` `GET/PUT /me/study-settings` `PUT/DELETE /me/problems/{slug}/done` |
-| OA | `GET /oa-profiles/{company}` `POST /mock-exams` |
+| 模拟考 ✅ | `POST/GET /mock-exams` `GET /mock-exams/active` `GET /mock-exams/{id}` `POST /mock-exams/{id}/finish` |
+| OA | `GET /oa-profiles/{company}` |
 | 面试 | `GET /interview-profiles/{company}` `POST /mock-interviews` `WS /mock-interviews/{id}` `GET /mock-interviews/{id}/evaluation` `CRUD /stories` |
 | 面板 | `GET /me/readiness/{applicationId}` |
 

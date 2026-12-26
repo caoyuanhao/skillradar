@@ -178,6 +178,7 @@ export function useSubmissionPush() {
         void qc.invalidateQueries({ queryKey: ['me', 'mastery'] })
         void qc.invalidateQueries({ queryKey: ['me', 'reviews'] })
         void qc.invalidateQueries({ queryKey: ['me', 'plan'] })
+        void qc.invalidateQueries({ queryKey: ['me', 'exam'] })
       }),
     [qc],
   )
@@ -346,7 +347,92 @@ export function useMarkDone() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['me', 'plan'] })
       void qc.invalidateQueries({ queryKey: ['me', 'problems'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'problem'] })
       void qc.invalidateQueries({ queryKey: ['me', 'mastery'] })
+    },
+  })
+}
+
+// ------------------------------------------------------------------ mock exams
+
+export interface ExamProblem {
+  position: number
+  problemId: number
+  slug: string
+  title: string
+  difficulty: Difficulty
+  tags: string[]
+  /** 100 × best share of tests passed. */
+  points: number
+  passed: number | null
+  total: number | null
+  attempts: number
+  pending: number
+  solved: boolean
+  solvedAfterSeconds: number | null
+}
+
+export interface Exam {
+  id: number
+  status: 'active' | 'finished'
+  minutes: number
+  focus: string[]
+  startedAt: string
+  endsAt: string
+  finishedAt: string | null
+  remainingSeconds: number
+  problems: ExamProblem[]
+  score: number
+  maxScore: number
+  solved: number
+  topics: { tag: string; name: string; rating: number; mastery: number }[]
+}
+
+export interface ExamSummary {
+  id: number
+  status: 'active' | 'finished'
+  minutes: number
+  startedAt: string
+  finishedAt: string | null
+  questions: number
+  solved: number
+  score: number
+  maxScore: number
+}
+
+/** The exam in progress, or null. */
+export function useActiveExam(enabled = true) {
+  return useQuery({
+    queryKey: ['me', 'exam', 'active'],
+    enabled,
+    queryFn: async () => (await apiJson<Exam | undefined>('/api/v1/mock-exams/active')) ?? null,
+  })
+}
+
+export function useExam(id: number) {
+  return useQuery({ queryKey: ['me', 'exam', id], queryFn: () => apiJson<Exam>(`/api/v1/mock-exams/${id}`) })
+}
+
+export function useExams() {
+  return useQuery({ queryKey: ['me', 'exam', 'list'], queryFn: () => apiJson<ExamSummary[]>('/api/v1/mock-exams') })
+}
+
+export function useStartExam() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (b: { questions: number; minutes: number; focus: string[] }) =>
+      apiJson<Exam>('/api/v1/mock-exams', jsonBody('POST', b)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['me', 'exam'] }),
+  })
+}
+
+export function useFinishExam() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => apiJson<Exam>(`/api/v1/mock-exams/${id}/finish`, { method: 'POST' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['me', 'exam'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'plan'] })
     },
   })
 }

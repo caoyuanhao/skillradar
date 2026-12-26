@@ -1245,3 +1245,17 @@ textarea.code-editor {
   justify-content: flex-start;
   gap: 12px;
 }
+
+/* ---------------------------------------------------------------- mock exams */
+
+.exam-clock {
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-clock.low {
+  color: var(--down);
+}
+
+.exam-banner {
+  margin-bottom: 16px;
+}

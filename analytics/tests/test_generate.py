@@ -18,6 +18,15 @@ from analytics.problems import sandbox, seed
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "core-api/src/main/resources/db/migration/V7__problem_bank.sql"
 TAGS = re.findall(r"\('([a-z0-9-]+)',\s+'", MIGRATION.read_text(encoding="utf-8"))
+
+
+def manual_bank() -> list[g.Existing]:
+    """The hand-written problems only: a fixed input, so these tests don't
+    change meaning each time generated problems are published."""
+    hand = {d.name for d in seed.DEFAULT_DIR.iterdir() if (d / "problem.yaml").exists()}
+    return [x for x in g.bank() if x.slug in hand]
+
+
 FIXTURE = Path(__file__).parent / "fixtures" / "candidate_ribbon.json"
 
 
@@ -69,7 +78,7 @@ def pipe(tmp_path):
     def make(drafts, reviews=None, judge=None, run=fake_run, **kw):
         model = g.CannedModel(drafts, reviews)
         p = g.Pipeline(
-            model, TAGS, g.bank(), "http://judge", "canned", run=run,
+            model, TAGS, manual_bank(), "http://judge", "canned", run=run,
             judge=judge or FakeJudge(), out_dir=tmp_path / "generated", **kw,
         )  # fmt: skip
         return p, model
@@ -174,7 +183,7 @@ def test_unusable_reply_is_not_kept_in_the_conversation(pipe):
 )
 def test_structure_errors(changes, message):
     with pytest.raises(g.Failed) as e:
-        g.check_structure(candidate(**changes), set(TAGS), g.bank())
+        g.check_structure(candidate(**changes), set(TAGS), manual_bank())
     assert e.value.stage == "structure"
     assert any(message in x for x in e.value.errors), e.value.errors
 
@@ -183,20 +192,20 @@ def test_sections_must_be_in_order():
     st = candidate()["statement"].replace("### Input", "### Tmp").replace("### Output", "### Input")
     st = st.replace("### Tmp", "### Output")
     with pytest.raises(g.Failed, match="in that order"):
-        g.check_structure(candidate(statement=st), set(TAGS), g.bank())
+        g.check_structure(candidate(statement=st), set(TAGS), manual_bank())
 
 
 def test_rewording_of_a_bank_problem_is_rejected():
     text = (seed.DEFAULT_DIR / "pair-sum-count" / "statement.md").read_text(encoding="utf-8")
     c = candidate(statement=text.replace("loading robot", "forklift"))
     with pytest.raises(g.Failed) as e:
-        g.check_similarity(c, g.bank())
+        g.check_similarity(c, manual_bank())
     assert e.value.stage == "similarity" and "Matching Crate Pairs" in e.value.errors[0]
 
 
 def test_bank_statements_are_far_apart():
     """The similarity limit sits well above any pair of hand-written problems."""
-    ex = g.bank()
+    ex = manual_bank()
     worst = max(g.similarity(a.statement, b.statement) for a in ex for b in ex if a is not b)
     assert worst < g.SIMILARITY_LIMIT / 2
     assert g.check_similarity(candidate(), ex) < g.SIMILARITY_LIMIT
@@ -374,7 +383,7 @@ def test_catalog_covers_every_tag_and_the_bank():
 
 
 def test_resolve_picks_the_least_used_technique_and_setting():
-    ex = g.bank()
+    ex = manual_bank()
     q = g.resolve(g.Request("arrays-hashing"), CATALOG, ex)
     assert q.technique != "pair-counting"  # already in the bank (pair-sum-count)
     assert q.difficulty == CATALOG.techniques["arrays-hashing"][q.technique][0]
@@ -395,7 +404,7 @@ def test_settings_rotate():
 
 
 def test_auto_plan_fills_gaps_first():
-    ex = g.bank()
+    ex = manual_bank()
     plan = g.auto_plan(10, CATALOG, ex, TAGS)
     assert len(plan) == 10 and len({(q.tag, q.technique) for q in plan}) == 10
     used = {x.technique for x in ex}
@@ -406,8 +415,8 @@ def test_auto_plan_fills_gaps_first():
 
 
 def test_request_text_names_technique_setting_and_ideas_to_avoid():
-    q = g.resolve(g.Request("arrays-hashing", None, "frequency-signature"), CATALOG, g.bank())
-    text = g.request_text(q, g.bank(), TAGS, CATALOG)
+    q = g.resolve(g.Request("arrays-hashing", None, "frequency-signature"), CATALOG, manual_bank())
+    text = g.request_text(q, manual_bank(), TAGS, CATALOG)
     assert "medium problem whose main topic is arrays-hashing" in text
     assert "frequency-signature: group or match items by a canonical key" in text
     assert f"Story setting: {CATALOG.settings[0]}." in text
@@ -541,7 +550,7 @@ def test_report_does_not_blame_the_model_for_the_judge(tmp_path):
 
 def _generated_copy(tmp_path, reviewed):
     p, _ = g.Pipeline(
-        g.CannedModel([candidate()]), TAGS, g.bank(), "http://judge", "canned",
+        g.CannedModel([candidate()]), TAGS, manual_bank(), "http://judge", "canned",
         run=fake_run, judge=FakeJudge(), out_dir=tmp_path / "generated",
     ), None  # fmt: skip
     p.generate(g.Request("arrays-hashing", "easy"))

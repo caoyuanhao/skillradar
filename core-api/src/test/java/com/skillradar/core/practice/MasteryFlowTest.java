@@ -163,7 +163,9 @@ class MasteryFlowTest extends IntegrationTest {
         assertThat(once).isLessThan(1200);
         assertThat(mastery.rate(s)).isEmpty();
         assertThat(results.handleRaw(event(s, user))).isTrue();
-        assertThat(mastery.catchUp(100)).isZero();
+        mastery.catchUp(10_000); // may rate other tests' leftovers, never this one again
+        assertThat(jdbc.sql("SELECT count(*) FROM practice.rated_submissions WHERE submission_id = ?").param(s)
+                .query(Integer.class).single()).isEqualTo(1);
         assertThat(rating("stack")).isEqualTo(once);
     }
 

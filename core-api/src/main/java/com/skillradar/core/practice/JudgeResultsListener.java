@@ -17,6 +17,10 @@ import tools.jackson.databind.json.JsonMapper;
  * notification stream as an SSE "submission" event. The verdict is already in
  * the database when the event is published, so a missed push only means the
  * page learns it from its next poll.
+ *
+ * <p>Before pushing, the submission is rated for mastery tracking, so the
+ * page sees the updated ratings when it refreshes. A failed rating is left to
+ * {@link MasterySweeper}.
  */
 @Component
 public class JudgeResultsListener {
@@ -26,9 +30,11 @@ public class JudgeResultsListener {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final NotificationHub hub;
+    private final MasteryService mastery;
 
-    public JudgeResultsListener(NotificationHub hub, SubmissionService submissions) {
+    public JudgeResultsListener(NotificationHub hub, SubmissionService submissions, MasteryService mastery) {
         this.hub = hub;
+        this.mastery = mastery;
         hub.register(EVENT, submissions::summary);
     }
 
@@ -54,6 +60,11 @@ public class JudgeResultsListener {
             if (submission <= 0 || user <= 0) {
                 log.warn("judge.completed without ids: {}", value);
                 return false;
+            }
+            try {
+                mastery.rate(submission);
+            } catch (RuntimeException ex) {
+                log.warn("rating submission {} failed; the sweep will retry: {}", submission, ex.toString());
             }
             // The loader re-reads the row scoped to this user, so a wrong
             // user id in the event cannot leak someone else's submission.

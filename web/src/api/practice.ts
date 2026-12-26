@@ -175,6 +175,8 @@ export function useSubmissionPush() {
         void qc.invalidateQueries({ queryKey: ['me', 'submission', s.id] })
         void qc.invalidateQueries({ queryKey: ['me', 'problem', s.problemSlug] })
         void qc.invalidateQueries({ queryKey: ['me', 'problems'] })
+        void qc.invalidateQueries({ queryKey: ['me', 'mastery'] })
+        void qc.invalidateQueries({ queryKey: ['me', 'reviews'] })
       }),
     [qc],
   )
@@ -210,4 +212,49 @@ def main():
 
 main()
 `,
+}
+
+// ------------------------------------------------------------------ mastery & reviews
+
+export interface TagMastery {
+  tag: string
+  name: string
+  /** Elo-style rating; 1200 = untested, a medium problem sits at 1400. */
+  rating: number
+  /** Predicted chance of solving a medium problem in this topic, 0..1. */
+  mastery: number
+  attempts: number
+  solved: number
+  updatedAt: string | null
+}
+
+export interface MasteryOverview {
+  tags: TagMastery[]
+  solved: number
+  /** Tried but not solved yet. */
+  attempted: number
+  reviewsDue: number
+}
+
+export interface Review {
+  problemId: number
+  slug: string
+  title: string
+  difficulty: Difficulty
+  dueOn: string
+  intervalDays: number
+  reviews: number
+  solvedAt: string
+}
+
+export function useMastery() {
+  return useQuery({ queryKey: ['me', 'mastery'], queryFn: () => apiJson<MasteryOverview>('/api/v1/me/mastery') })
+}
+
+/** Reviews due today, or within the next `days` days. */
+export function useReviews(days = 0) {
+  return useQuery({
+    queryKey: ['me', 'reviews', days],
+    queryFn: () => apiJson<Review[]>(`/api/v1/me/reviews?days=${days}`),
+  })
 }

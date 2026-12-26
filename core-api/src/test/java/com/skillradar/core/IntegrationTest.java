@@ -37,6 +37,7 @@ import com.jayway.jsonpath.JsonPath;
     "spring.flyway.locations=classpath:db/migration,classpath:db/testdata",
     "skillradar.notifications.kafka-enabled=false", // only KafkaNotificationTest consumes
     "skillradar.judge.kafka-enabled=false", // submissions stay queued; tests play the judge
+    "skillradar.mastery.sweep-enabled=false", // MasteryFlowTest calls the sweep itself
 })
 @Testcontainers(disabledWithoutDocker = true)
 public abstract class IntegrationTest {

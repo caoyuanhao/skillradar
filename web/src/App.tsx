@@ -19,6 +19,7 @@ const WatchlistPage = lazy(() => import('./pages/WatchlistPage'))
 const DiffPage = lazy(() => import('./pages/DiffPage'))
 const ProblemsPage = lazy(() => import('./pages/ProblemsPage'))
 const ProblemPage = lazy(() => import('./pages/ProblemPage'))
+const ProgressPage = lazy(() => import('./pages/ProgressPage'))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -35,6 +36,7 @@ const MARKET = [
 const MINE = [
   ['/me', 'My skills'],
   ['/me/priorities', 'Learn next'],
+  ['/me/progress', 'Progress'],
   ['/board', 'Applications'],
   ['/watchlist', 'Watchlist'],
 ] as const
@@ -86,6 +88,7 @@ export default function App() {
                 <Route path="/register" element={<AuthPage mode="register" />} />
                 <Route path="/me" element={mine(<ProfilePage />)} />
                 <Route path="/me/priorities" element={mine(<PrioritiesPage />)} />
+                <Route path="/me/progress" element={mine(<ProgressPage />)} />
                 <Route path="/board" element={mine(<BoardPage />)} />
                 <Route path="/watchlist" element={mine(<WatchlistPage />)} />
                 <Route path="/jobs/:id/diff" element={mine(<DiffPage />)} />

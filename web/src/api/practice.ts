@@ -177,6 +177,7 @@ export function useSubmissionPush() {
         void qc.invalidateQueries({ queryKey: ['me', 'problems'] })
         void qc.invalidateQueries({ queryKey: ['me', 'mastery'] })
         void qc.invalidateQueries({ queryKey: ['me', 'reviews'] })
+        void qc.invalidateQueries({ queryKey: ['me', 'plan'] })
       }),
     [qc],
   )
@@ -256,5 +257,96 @@ export function useReviews(days = 0) {
   return useQuery({
     queryKey: ['me', 'reviews', days],
     queryFn: () => apiJson<Review[]>(`/api/v1/me/reviews?days=${days}`),
+  })
+}
+
+// ------------------------------------------------------------------ study plan
+
+export interface PlanDeadline {
+  applicationId: number
+  company: string
+  title: string
+  date: string
+}
+
+export interface PlanItem {
+  kind: 'new' | 'review'
+  problemId: number
+  slug: string
+  title: string
+  difficulty: Difficulty
+  tags: string[]
+  minutes: number
+  judgeable: boolean
+  sourceLabel: string | null
+  externalUrl: string | null
+  /** Predicted chance of solving it (new problems). */
+  expected: number | null
+  /** Mastery of its first topic before the plan (new problems). */
+  mastery: number | null
+  forCompanies: string[]
+  /** Reviews: when it fell due (earlier than the day when overdue). */
+  dueOn: string | null
+}
+
+export interface PlanDay {
+  date: string
+  capacity: number
+  minutes: number
+  items: PlanItem[]
+  deadlines: PlanDeadline[]
+}
+
+export interface StudyPlan {
+  today: string
+  dailyMinutes: number
+  until: string
+  deadlines: PlanDeadline[]
+  days: PlanDay[]
+  newProblems: number
+  reviews: number
+  unplacedReviews: number
+  candidatesLeft: number
+  /** True until company OA profiles weigh topics differently. */
+  uniformTopics: boolean
+}
+
+export function useStudyPlan(days = 7) {
+  return useQuery({
+    queryKey: ['me', 'plan', days],
+    queryFn: () => apiJson<StudyPlan>(`/api/v1/me/study-plan?days=${days}`),
+  })
+}
+
+export function useStudySettings() {
+  return useQuery({
+    queryKey: ['me', 'study-settings'],
+    queryFn: () => apiJson<{ dailyMinutes: number }>('/api/v1/me/study-settings'),
+  })
+}
+
+export function useSaveStudySettings() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (s: { dailyMinutes: number }) =>
+      apiJson<{ dailyMinutes: number }>('/api/v1/me/study-settings', jsonBody('PUT', s)),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['me', 'study-settings'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'plan'] })
+    },
+  })
+}
+
+/** Marks an external (link-only) problem done, or undoes it. */
+export function useMarkDone() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ slug, done }: { slug: string; done: boolean }) =>
+      apiJson<void>(`/api/v1/me/problems/${encodeURIComponent(slug)}/done`, { method: done ? 'PUT' : 'DELETE' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['me', 'plan'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'problems'] })
+      void qc.invalidateQueries({ queryKey: ['me', 'mastery'] })
+    },
   })
 }

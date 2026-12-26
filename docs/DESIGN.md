@@ -331,6 +331,20 @@ type Connector interface {
 - 测试：Elo / SM-2 纯函数单元测试 8 个；集成测试 8 个（失败后做出、首次做出 hard 题、监听器 / 手动 / 清扫器各算一次、CE / SE / 未完成不计、已做出再交不计、SM-2 通过与失败、清扫器按时间顺序、隐私与导出）。本地端到端：临时账号 WA → AC，heap / design 两个标签上升、次日出现复习，之后删除账号。
 - 未做：外部做题记录导入（CSV）、用时与是否看提示对掌握度的影响、题目 rating 的离线校准（数据太少）。
 
+**实现情况（P7.3 学习排程 v1）**：
+- 纯函数 `StudyPlanner`（无 I/O，同输入同输出），`StudyPlanService` 负责取数。计划**每次读取时现算、不入库**（6d 的“随提交动态重排”因此自然成立；`study_plans` 表不需要）。只存每日预算 `practice.study_settings.daily_minutes`（15–600，默认 60）。
+- 输入：申请看板上状态为 wishlist / applied / oa 且有 OA 截止日的申请；26 个题型的 rating；未做出的已发布题（站内题 + LeetCode 外链题）；`problem_progress` 中的到期复习。
+- 范围：排到最后一个截止日的前一天（截止日在今天则只排今天，最长 28 天）；没有截止日则排 7 天。
+- 每天：① 先排到期复习（最早到期的优先，每次 15 分钟；放不下的顺延，计划末仍放不下的计数提示）；② 剩余时间按得分贪心选新题，直到放不下（用时估计 easy 20 / medium 35 / hard 50 分钟）。
+- 得分：题型优先级 `Σ_截止日 w × freq(题型 | 公司) × (1 − mastery) × 0.7^已排该题型题数`，w = 1/(1 + 剩余天数/7)，截止日当天起该截止日不再计入；无截止日时用一个 w = 1 的通用目标。题目得分 = Σ 标签权重（第一个 1，其余 0.5）× 题型优先级 × fit × 外链题 0.8。fit = 0.3 + 0.7·exp(−((E − 0.6)/0.25)²)，E 为预测通过率，偏好“有难度但做得出”的题；下限 0.3 使它主要在同题型内挑题，不会压过“补弱项”（测试中发现：没有下限时，弱项只有一道 E = 0.12 的题，会输给强项里 E = 0.76 的题）。外链题打 0.8 折，因为做了也不更新掌握度。
+- 排入的新题假定会做出，按 SM-2 在 +1 天和 +7 天排复习（外链题不排）。
+- freq(题型 | 公司) 来自 P7.2 公司 OA 画像；画像尚无数据来源，目前所有题型等权（`uniformTopics: true`，页面会说明）。接口已留好：`Input.topicWeights` 为公司 → 题型权重的函数，单元测试覆盖了有画像时只排画像内题型。
+- 外链题本站无法判题，新增“标记完成”：`PUT/DELETE /api/v1/me/problems/{slug}/done`，只对 `origin = external` 有效（站内题返回 400），写入 `problem_progress`（`self_reported = true`，有 solved_at、无复习、不改 rating）；题单状态显示为已做出，计划不再推荐。
+- 接口：`GET /api/v1/me/study-plan?days=`、`GET/PUT /api/v1/me/study-settings`。日期均为 UTC 日（与掌握度一致；美西晚间截止的 OA 会算到 UTC 次日，误差一天，暂接受）。
+- 前端 `/me/plan`：按天列出复习与新题（每题说明所属题型掌握度、预测通过率、对应哪些公司）、截止日标记、每日预算选择、外链题“Mark done”。判题结果推送时自动刷新。
+- 测试：排程单元测试 11 个（无截止日、复习优先与顺延、弱项优先、60% 目标、题型分散、计划内复习、站内优先、截止日范围与理由、截止日当天与 28 天上限、公司题型权重、确定性）；集成测试 5 个（预算默认值与校验、看板截止日过滤、做出的题移出计划、逾期复习排首位、外链题标记完成与撤销、隐私与导出）。本地端到端：临时账号 + 5 天后截止的 OA，计划 5 天、每天 ≤ 90 分钟，标记外链题后从计划中移除。
+- 未做：v2 整数规划（OR-Tools，加题型多样性等硬约束）、截止前一天安排模拟考（P7.4）、按用户时区切日。
+
 **6g. 模拟考**：按公司画像组卷（生成题 + 题库），限时、禁看提示，结束后出报告并更新掌握度。
 
 ### ⑦ 面试情报与模拟面试
@@ -428,10 +442,10 @@ mastery(user_id, tag, rating, attempts, solved, updated_at)                    -
 problem_progress(user_id, problem_id, attempts, solved_at, easiness,
                  repetitions, interval_days, due_on, reviews)                -- ✅ P7.1 SM-2
 rated_submissions(submission_id, kind, rated_at)                            -- ✅ 每次提交只计一次
+study_settings(user_id, daily_minutes)                                      -- ✅ P7.3（计划本身不入库，读取时现算）
 oa_profiles(id, company_id, role_category, platform, num_questions, duration_min,
             tag_distribution jsonb, difficulty_distribution jsonb, sample_size, sources jsonb)
 oa_reports(id, user_id, company_id, role_category, payload jsonb, created_at)  -- 仅标签
-study_plans(id, user_id, generated_at, plan jsonb)
 
 -- schema: interview
 interview_profiles(id, company_id, role_category, rounds jsonb, dimensions jsonb,
@@ -470,8 +484,8 @@ stories(id, user_id, title, situation, task, action, result, themes[], value_tag
 | 岗位 ✅ | `GET /jobs`（搜索） `GET /companies` `GET /jobs/{id}/versions` `GET /jobs/{id}/diff?from=&to=` |
 | 个人 ✅ | `POST/GET /resumes` `GET /me/skills` `PUT/DELETE /me/skills/{id}` `GET/PUT /me/preferences` `GET /me/priorities` `CRUD /watchlist` `CRUD /applications` `GET /me/export` `DELETE /me` |
 | 通知 ✅ | `GET /notifications` `GET /notifications/unread-count` `POST /notifications/read` `GET /notifications/stream`（SSE） |
-| 练习 ✅ | `GET /problems` `GET /problems/{slug}` `GET /problem-tags` `POST /submissions` `GET /submissions/{id}` `GET /me/mastery` `GET /me/reviews?days=` |
-| OA | `GET /oa-profiles/{company}` `GET /me/study-plan` `POST /mock-exams` |
+| 练习 ✅ | `GET /problems` `GET /problems/{slug}` `GET /problem-tags` `POST /submissions` `GET /submissions/{id}` `GET /me/mastery` `GET /me/reviews?days=` `GET /me/study-plan` `GET/PUT /me/study-settings` `PUT/DELETE /me/problems/{slug}/done` |
+| OA | `GET /oa-profiles/{company}` `POST /mock-exams` |
 | 面试 | `GET /interview-profiles/{company}` `POST /mock-interviews` `WS /mock-interviews/{id}` `GET /mock-interviews/{id}/evaluation` `CRUD /stories` |
 | 面板 | `GET /me/readiness/{applicationId}` |
 
@@ -496,7 +510,7 @@ stories(id, user_id, title, situation, task, action, result, themes[], value_tag
 | 集成测试 | Testcontainers（Postgres、Kafka、Redis） |
 | 契约 | Kafka 事件：`docs/events` 每种事件一份示例，生产方与消费方（Go / Java）的测试读同一文件；HTTP：OpenAPI 定义 + 生成客户端（未做） |
 | 端到端 | `scripts/e2e_practice.py`（经 nginx 的做题全流程：三语言 AC 与 WA/TLE/CE/RE/MLE，轮询与 SSE 双重核对）；Playwright（关键流程，未做） |
-| 算法正确性 | Aho-Corasick 与暴力对拍；判题 checker 的 fuzz 测试（自身比较必 AC、对称、失败原因不泄露期望输出）；Elo、SM-2 单元测试与集成测试（✅ P7.1）；排程算法的性质测试（待做） |
+| 算法正确性 | Aho-Corasick 与暴力对拍；判题 checker 的 fuzz 测试（自身比较必 AC、对称、失败原因不泄露期望输出）；Elo、SM-2、排程的单元测试与集成测试（✅ P7.1、P7.3） |
 | ML/LLM 评估 | 技能抽取 P/R/F1；题目生成通过率；评分一致性与人工相关性；周报数字校验 |
 | 压测 | k6：判题吞吐、趋势查询 p95 |
 | 观测 | OpenTelemetry 全链路追踪；Prometheus 指标（同步成功率、队列积压、判题延迟、LLM token / 成本）；Grafana 面板；告警 |

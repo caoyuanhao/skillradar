@@ -15,3 +15,16 @@ export function pp(x: number, digits = 1): string {
 export function num(x: number): string {
   return x.toLocaleString('en-US')
 }
+
+/** "Today", "Tomorrow", else "Mon, Jan 6". Dates are UTC days. */
+export function dayLabel(date: string, today: string): string {
+  const diff = Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000)
+  if (diff === 0) return 'Today'
+  if (diff === 1) return 'Tomorrow'
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  })
+}

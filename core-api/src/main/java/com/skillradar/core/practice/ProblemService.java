@@ -17,7 +17,7 @@ public class ProblemService {
 
     public record Tag(String slug, String name, int problems) {}
 
-    /** status: "solved" (an accepted submission), "attempted", or null. */
+    /** status: "solved" (an accepted submission, or an external problem marked done), "attempted", or null. */
     public record Summary(
             long id, String slug, String title, String difficulty, List<String> tags, String origin,
             String externalUrl, String sourceLabel, boolean judgeable, String status) {}
@@ -74,7 +74,9 @@ public class ProblemService {
 
     /** User progress per problem, as a lateral subquery (null user: no progress). */
     private static final String STATUS = """
-            (SELECT CASE WHEN bool_or(s.verdict = 'AC') THEN 'solved' WHEN count(*) > 0 THEN 'attempted' END
+            (SELECT CASE WHEN bool_or(s.verdict = 'AC') OR EXISTS (SELECT 1 FROM practice.problem_progress g
+                 WHERE g.problem_id = p.id AND g.user_id = :user AND g.self_reported) THEN 'solved'
+             WHEN count(*) > 0 THEN 'attempted' END
              FROM practice.submissions s WHERE s.problem_id = p.id AND s.user_id = :user) AS status""";
 
     private static final String SUMMARY_COLUMNS = """

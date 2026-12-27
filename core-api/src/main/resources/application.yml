@@ -48,6 +48,10 @@ spring:
 server:
   port: ${PORT:8080}
   shutdown: graceful
+  # Client address from X-Forwarded-For when the request comes from a
+  # private-network proxy (nginx). nginx overwrites the header with the
+  # address it saw, so a client cannot choose its own.
+  forward-headers-strategy: native
 
 management:
   endpoints:
@@ -98,8 +102,15 @@ skillradar:
     refresh-ttl: 30d
     # Send the refresh cookie only over HTTPS. Off for local http://localhost.
     cookie-secure: ${AUTH_COOKIE_SECURE:false}
+    # Failed sign-ins per (e-mail, client address) and per client address
+    # across all e-mails, in login-window. The client address comes from
+    # nginx's X-Forwarded-For (server.forward-headers-strategy).
     login-attempts: 10
     login-window: 15m
+    ip-login-failures: 50
+    # Accounts created per client address in registration-window.
+    registrations: 5
+    registration-window: 1h
     # A used refresh token still rotates for this long: two tabs that refresh
     # at the same moment both send the same cookie. Later reuse = theft.
     reuse-grace: 30s

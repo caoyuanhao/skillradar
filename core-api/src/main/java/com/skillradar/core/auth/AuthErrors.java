@@ -43,6 +43,13 @@ public class AuthErrors extends ResponseEntityExceptionHandler {
                 .body(problem(HttpStatus.TOO_MANY_REQUESTS, "Too many attempts", e.getMessage()));
     }
 
+    @ExceptionHandler(AuthService.TooManySignUps.class)
+    ResponseEntity<ProblemDetail> tooManySignUps(AuthService.TooManySignUps e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, "3600")
+                .body(problem(HttpStatus.TOO_MANY_REQUESTS, "Too many sign-ups", e.getMessage()));
+    }
+
     @ExceptionHandler(TokenService.InvalidRefreshToken.class)
     ResponseEntity<ProblemDetail> invalidRefresh(TokenService.InvalidRefreshToken e) {
         // Clear the cookie so the client stops presenting a dead token.

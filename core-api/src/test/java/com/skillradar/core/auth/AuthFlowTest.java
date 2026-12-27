@@ -161,4 +161,26 @@ class AuthFlowTest extends IntegrationTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "900"));
     }
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor from(String address) {
+        return r -> {
+            r.setRemoteAddr(address);
+            return r;
+        };
+    }
+
+    @Test
+    void guessingFromOneAddressDoesNotLockTheOwnerOut() throws Exception {
+        String email = email();
+        register(email, "correct horse battery");
+        for (int i = 0; i < 3; i++) {
+            mvc.perform(post("/api/v1/auth/login").with(from("203.0.113.7")).contentType(MediaType.APPLICATION_JSON)
+                    .content(json(email, "wrong password!!"))).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(post("/api/v1/auth/login").with(from("203.0.113.7")).contentType(MediaType.APPLICATION_JSON)
+                .content(json(email, "correct horse battery"))).andExpect(status().isTooManyRequests());
+        // the owner, elsewhere, still gets in
+        mvc.perform(post("/api/v1/auth/login").with(from("198.51.100.9")).contentType(MediaType.APPLICATION_JSON)
+                .content(json(email, "correct horse battery"))).andExpect(status().isOk());
+    }
 }

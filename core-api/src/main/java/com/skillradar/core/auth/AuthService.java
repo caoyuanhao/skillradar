@@ -21,6 +21,12 @@ public class AuthService {
     }
 
     /** Too many failed sign-ins for this e-mail from this client. */
+    public static class TooManySignUps extends RuntimeException {
+        public TooManySignUps() {
+            super("too many accounts created from this address; try again later");
+        }
+    }
+
     public static class TooManyAttempts extends RuntimeException {
         public TooManyAttempts() {
             super("too many failed sign-in attempts; try again later");
@@ -58,7 +64,10 @@ public class AuthService {
         return email.strip().toLowerCase(Locale.ROOT);
     }
 
-    public Issued register(String email, String password, String displayName) {
+    public Issued register(String email, String password, String displayName, String client) {
+        if (!limiter.allowSignUp(client)) {
+            throw new TooManySignUps();
+        }
         String e = normalize(email);
         if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
             throw new WeakPassword("password must be at most " + MAX_PASSWORD_BYTES + " bytes");

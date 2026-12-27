@@ -207,7 +207,7 @@ type Connector interface {
 
 **实现情况（P4，2026-12）**——与上面的初始方案相比有以下取舍：
 
-- **认证**：access token 15 分钟、只存在浏览器内存；refresh token 为不透明随机串，存 httpOnly + SameSite=Strict cookie（路径限定 `/api/v1/auth`），每次使用即轮换，旧 token 被重放则吊销整个 token 家族（首次使用后 30 s 内的重放除外：多个标签页共用一个 cookie、同时刷新时，每个都拿到同一家族里的新 token）；邮箱不存在时也比对一次假哈希，避免时序泄露账号是否存在；登录失败限流放在 Redis（Redis 不可用时放行）。OAuth 未做。
+- **认证**：access token 15 分钟、只存在浏览器内存；refresh token 为不透明随机串，存 httpOnly + SameSite=Strict cookie（路径限定 `/api/v1/auth`），每次使用即轮换，旧 token 被重放则吊销整个 token 家族（首次使用后 30 s 内的重放除外：多个标签页共用一个 cookie、同时刷新时，每个都拿到同一家族里的新 token）；邮箱不存在时也比对一次假哈希，避免时序泄露账号是否存在；限流放在 Redis（Redis 不可用时放行）：失败登录按“邮箱 + 客户端地址”10 次 / 15 分钟（别人在自己的地址上猜密码，锁不住账号主人）、按客户端地址跨邮箱 50 次 / 15 分钟（撞库），注册按地址 5 次 / 小时；计数键先带过期时间创建再自增，不会留下永不过期的键。客户端地址由 nginx 以 `X-Forwarded-For` 覆盖写入（不追加，客户端伪造的值无效），core-api 用 `forward-headers-strategy: native` 只信任内网代理。注意 Docker Desktop 的端口转发会抹掉来源地址（所有外部请求都显示为网关 172.18.0.1），本机部署时这些限制实际上是全局的；Linux 主机上可以拿到真实地址。OAuth 未做。
 - **简历**：没有用 LLM 结构化，而是 PDFBox 抽文本后调用 ingestion 的 `POST /v1/extract`，与 JD 用同一套技能本体和抽取引擎——用户画像与市场数据口径一致、零 LLM 成本、可离线评估。用户的确认 / 删除 / 手动添加记录在 `user_skills.state` 与 `source`，重新上传简历不会覆盖。项目 / 经历结构化留到模拟面试（P8）需要时再做。
 - **学习优先级**：实际公式为
   ```

@@ -65,8 +65,9 @@ public class AuthController {
     }
 
     @PostMapping("/auth/register")
-    public ResponseEntity<TokenResponse> register(@Valid @RequestBody RegisterRequest req) {
-        return respond(HttpStatus.CREATED, auth.register(req.email(), req.password(), req.displayName()));
+    public ResponseEntity<TokenResponse> register(@Valid @RequestBody RegisterRequest req, HttpServletRequest http) {
+        return respond(HttpStatus.CREATED,
+                auth.register(req.email(), req.password(), req.displayName(), http.getRemoteAddr()));
     }
 
     @PostMapping("/auth/login")

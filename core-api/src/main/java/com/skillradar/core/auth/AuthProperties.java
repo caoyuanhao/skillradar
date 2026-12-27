@@ -14,7 +14,10 @@ public record AuthProperties(
         boolean cookieSecure,
         int loginAttempts,
         Duration loginWindow,
-        Duration reuseGrace) {
+        Duration reuseGrace,
+        int ipLoginFailures,
+        int registrations,
+        Duration registrationWindow) {
 
     public AuthProperties {
         issuer = issuer == null || issuer.isBlank() ? "skillradar" : issuer;
@@ -23,5 +26,8 @@ public record AuthProperties(
         loginAttempts = loginAttempts <= 0 ? 10 : loginAttempts;
         loginWindow = loginWindow == null ? Duration.ofMinutes(15) : loginWindow;
         reuseGrace = reuseGrace == null ? Duration.ofSeconds(30) : reuseGrace;
+        ipLoginFailures = ipLoginFailures <= 0 ? 50 : ipLoginFailures;
+        registrations = registrations <= 0 ? 5 : registrations;
+        registrationWindow = registrationWindow == null ? Duration.ofHours(1) : registrationWindow;
     }
 }

@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import jakarta.servlet.http.Cookie;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -19,6 +21,16 @@ import com.skillradar.core.IntegrationTest;
 
 /** End-to-end auth flows against real Postgres (Flyway) and Redis containers. */
 class AuthFlowTest extends IntegrationTest {
+
+    @Autowired
+    JdbcClient jdbc;
+
+    /** Moves the token's first use out of the reuse grace window. */
+    private void ageUse(String token) {
+        jdbc.sql("UPDATE core.refresh_tokens SET used_at = now() - interval '1 minute' WHERE token_hash = ?")
+                .param(TokenService.hash(token))
+                .update();
+    }
 
     private static String email() {
         return randomEmail();
@@ -100,12 +112,30 @@ class AuthFlowTest extends IntegrationTest {
         String second = refreshCookie(r2);
         assertThat(second).isNotEqualTo(first);
 
-        // replaying the used token: treated as theft, the whole family dies
+        // replaying the used token after the grace window: theft, the whole family dies
+        ageUse(first);
         mvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie(AuthController.REFRESH_COOKIE, first)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string("Set-Cookie", org.hamcrest.Matchers.containsString("Max-Age=0")));
         mvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie(AuthController.REFRESH_COOKIE, second)))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void tabsRefreshingTogetherBothKeepTheSession() throws Exception {
+        String shared = refreshCookie(register(email(), "correct horse battery"));
+        String tabA = refreshCookie(mvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie(AuthController.REFRESH_COOKIE, shared)))
+                .andExpect(status().isOk()).andReturn());
+        // tab B sent the same cookie a moment later: still inside the grace window
+        String tabB = refreshCookie(mvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie(AuthController.REFRESH_COOKIE, shared)))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(tabB).isNotEqualTo(tabA);
+        mvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie(AuthController.REFRESH_COOKIE, tabB)))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie(AuthController.REFRESH_COOKIE, tabA)))
+                .andExpect(status().isOk());
     }
 
     @Test

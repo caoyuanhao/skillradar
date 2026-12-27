@@ -29,6 +29,11 @@ import com.skillradar.core.auth.UserRepository.User;
  * successor in the same family. Presenting a token that was already used means
  * it leaked (the legitimate client already holds its successor), so the whole
  * family is revoked and both parties have to sign in again.
+ *
+ * <p>Except within {@code reuse-grace} of its first use: several tabs share
+ * one cookie, and when they refresh at the same moment all but the first
+ * present a token that was just used. Each of them gets its own successor in
+ * the same family; the cookie ends up holding whichever came last.
  */
 @Service
 public class TokenService {
@@ -102,6 +107,13 @@ public class TokenService {
         if (stored.revokedAt() != null) {
             throw new InvalidRefreshToken("revoked");
         }
+        if (stored.usedAt() != null && withinGrace(stored.usedAt())) {
+            if (!stored.expiresAt().isAfter(clock.instant())) {
+                throw new InvalidRefreshToken("expired");
+            }
+            User user = users.findById(stored.userId()).orElseThrow(() -> new InvalidRefreshToken("no user"));
+            return issue(user, stored.familyId());
+        }
         if (stored.usedAt() != null) {
             int n = refreshTokens.revokeFamily(stored.familyId());
             log.warn("refresh token reuse for user {}: revoked {} tokens of family {}", stored.userId(), n,
@@ -114,6 +126,10 @@ public class TokenService {
         refreshTokens.markUsed(stored.id());
         User user = users.findById(stored.userId()).orElseThrow(() -> new InvalidRefreshToken("no user"));
         return issue(user, stored.familyId());
+    }
+
+    private boolean withinGrace(Instant usedAt) {
+        return !usedAt.plus(props.reuseGrace()).isBefore(clock.instant());
     }
 
     /** Signs out the session the token belongs to. Unknown tokens are ignored. */

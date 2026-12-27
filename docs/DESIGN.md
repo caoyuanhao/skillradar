@@ -204,7 +204,7 @@ type Connector interface {
 
 **实现情况（P4，2026-12）**——与上面的初始方案相比有以下取舍：
 
-- **认证**：access token 15 分钟、只存在浏览器内存；refresh token 为不透明随机串，存 httpOnly + SameSite=Strict cookie（路径限定 `/api/v1/auth`），每次使用即轮换，旧 token 被重放则吊销整个 token 家族；邮箱不存在时也比对一次假哈希，避免时序泄露账号是否存在；登录失败限流放在 Redis（Redis 不可用时放行）。OAuth 未做。
+- **认证**：access token 15 分钟、只存在浏览器内存；refresh token 为不透明随机串，存 httpOnly + SameSite=Strict cookie（路径限定 `/api/v1/auth`），每次使用即轮换，旧 token 被重放则吊销整个 token 家族（首次使用后 30 s 内的重放除外：多个标签页共用一个 cookie、同时刷新时，每个都拿到同一家族里的新 token）；邮箱不存在时也比对一次假哈希，避免时序泄露账号是否存在；登录失败限流放在 Redis（Redis 不可用时放行）。OAuth 未做。
 - **简历**：没有用 LLM 结构化，而是 PDFBox 抽文本后调用 ingestion 的 `POST /v1/extract`，与 JD 用同一套技能本体和抽取引擎——用户画像与市场数据口径一致、零 LLM 成本、可离线评估。用户的确认 / 删除 / 手动添加记录在 `user_skills.state` 与 `source`，重新上传简历不会覆盖。项目 / 经历结构化留到模拟面试（P8）需要时再做。
 - **学习优先级**：实际公式为
   ```

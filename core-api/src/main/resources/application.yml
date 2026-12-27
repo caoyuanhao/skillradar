@@ -100,3 +100,6 @@ skillradar:
     cookie-secure: ${AUTH_COOKIE_SECURE:false}
     login-attempts: 10
     login-window: 15m
+    # A used refresh token still rotates for this long: two tabs that refresh
+    # at the same moment both send the same cookie. Later reuse = theft.
+    reuse-grace: 30s

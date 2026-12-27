@@ -71,11 +71,15 @@ flowchart LR
 **Prerequisites:** Docker Desktop (Compose v2), Go 1.27+, JDK 25, Maven (or the bundled `./mvnw`), Python 3.12 + [uv](https://docs.astral.sh/uv/), Node 24.
 
 ```bash
+# 0. Local settings (git-ignored). Every compose command below passes it with
+#    --env-file: compose would otherwise look for .env next to the compose file.
+cp .env.example .env
+
 # 1. Infrastructure: Postgres, Redis, Redpanda (Kafka API), SeaweedFS (S3 API)
-docker compose -f deploy/compose/docker-compose.yml up -d
+docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
 
 # 2a. Everything in containers
-docker compose -f deploy/compose/docker-compose.yml --profile apps up -d --build
+docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile apps up -d --build
 #     → open http://localhost:3000
 
 # 2b. …or run services on the host for development
@@ -87,10 +91,10 @@ cd interview && uv run uvicorn interview.main:app --port 8002 --reload
 cd web       && npm install && npm run dev      # → http://localhost:5173
 
 # Optional Kafka UI on http://localhost:8088
-docker compose -f deploy/compose/docker-compose.yml --profile tools up -d
+docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile tools up -d
 ```
 
-Copy `.env.example` to `.env` to change ports or credentials; every value has a default. Set `AUTH_JWT_SECRET` (32+ random bytes) before exposing core-api anywhere but localhost.
+Edit `.env` to change ports or credentials; every value has a default. All published ports bind to 127.0.0.1; set `WEB_BIND_ADDR` to open only the web UI to another device (e.g. a Tailscale address). If Docker reports a port as "forbidden" on Windows, it is inside a Hyper-V reserved range (`netsh int ipv4 show excludedportrange protocol=tcp`): pick another one in `.env`. Set `AUTH_JWT_SECRET` (32+ random bytes) before exposing core-api anywhere but localhost.
 
 > **Windows note:** if `JAVA_HOME` points at an older JDK, Maven will fail with "release version 25 not supported". Point `JAVA_HOME` at JDK 25 for this project.
 

@@ -16,7 +16,7 @@ key=${SSH_KEY:-$HOME/.ssh/skillradar_server}
 profile=${SERVER_PROFILE:-azure-small}   # compose.<profile>.yml: azure-small | oracle
 [ -f "$(git rev-parse --show-toplevel)/deploy/server/compose.$profile.yml" ] || { echo "unknown SERVER_PROFILE $profile" >&2; exit 1; }
 ssh_cmd=(ssh -i "$key" -o StrictHostKeyChecking=accept-new "$host")
-local_compose=(docker compose -f deploy/compose/docker-compose.yml --profile apps)
+local_compose=(docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile apps)
 remote_compose="docker compose -f deploy/compose/docker-compose.yml -f deploy/server/compose.$profile.yml --env-file ~/skillradar.env --profile apps"
 
 cd "$(git rev-parse --show-toplevel)"

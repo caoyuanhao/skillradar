@@ -1,10 +1,12 @@
 # SkillRadar local stack.
 #
-#   Infra only (default):  docker compose -f deploy/compose/docker-compose.yml up -d
-#   Infra + all services:  docker compose -f deploy/compose/docker-compose.yml --profile apps up -d --build
+#   Infra only (default):  docker compose --env-file .env -f deploy/compose/docker-compose.yml up -d
+#   Infra + all services:  docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile apps up -d --build
 #   Add Kafka web UI:      ... --profile tools up -d
 #
-# Every variable has a default, so a .env file is optional (see .env.example).
+# Settings live in the repo-root .env (copy .env.example). Always pass it with
+# --env-file: without it compose looks for deploy/compose/.env and silently
+# falls back to the defaults below.
 #
 # Every published port binds to 127.0.0.1: Docker-published ports bypass the
 # host firewall, and on an untrusted Wi-Fi anything on 0.0.0.0 is reachable by

@@ -42,7 +42,7 @@ public class ApplicationController {
 
     public record UpdateRequest(
             String status, @Size(max = 10000) String notes, Instant appliedAt, Instant oaDeadline,
-            Instant interviewAt) {}
+            Instant interviewAt, List<String> clear) {}
 
     public record Detail(Application application, String jdSnapshot, List<Event> events) {}
 
@@ -88,7 +88,7 @@ public class ApplicationController {
     public Application update(
             @AuthenticationPrincipal Jwt jwt, @PathVariable long id, @Valid @RequestBody UpdateRequest r) {
         return apps.update(uid(jwt), id, new ApplicationService.Changes(
-                r.status(), r.notes(), r.appliedAt(), r.oaDeadline(), r.interviewAt()));
+                r.status(), r.notes(), r.appliedAt(), r.oaDeadline(), r.interviewAt(), r.clear()));
     }
 
     @DeleteMapping("/{id}")

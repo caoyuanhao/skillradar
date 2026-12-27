@@ -52,7 +52,20 @@ public class ApplicationService {
 
     public record Event(String fromStatus, String toStatus, Instant at) {}
 
-    public record Changes(String status, String notes, Instant appliedAt, Instant oaDeadline, Instant interviewAt) {}
+    /**
+     * A PATCH. Null fields are left alone; {@code clear} names the dates to
+     * empty (appliedAt, oaDeadline, interviewAt), since null cannot say that.
+     */
+    public record Changes(
+            String status, String notes, Instant appliedAt, Instant oaDeadline, Instant interviewAt,
+            List<String> clear) {
+        public Changes {
+            clear = clear == null ? List.of() : List.copyOf(clear);
+        }
+    }
+
+    private static final java.util.Map<String, String> CLEARABLE = java.util.Map.of(
+            "appliedAt", "applied_at", "oaDeadline", "oa_deadline", "interviewAt", "interview_at");
 
     public static class NotFound extends RuntimeException {
         public NotFound(String what) {
@@ -171,6 +184,11 @@ public class ApplicationService {
 
     @Transactional
     public Application update(long user, long id, Changes c) {
+        for (String field : c.clear()) {
+            if (!CLEARABLE.containsKey(field)) {
+                throw new IllegalArgumentException("cannot clear " + field + "; one of " + CLEARABLE.keySet());
+            }
+        }
         Application before = get(user, id);
         if (c.status() != null && !c.status().equals(before.status())) {
             String s = checkStatus(c.status());
@@ -195,6 +213,11 @@ public class ApplicationService {
         if (c.interviewAt() != null) {
             jdbc.sql("UPDATE core.applications SET interview_at = ?, updated_at = now() WHERE id = ?")
                     .params(java.sql.Timestamp.from(c.interviewAt()), id).update();
+        }
+        for (String field : c.clear()) {
+            // column names come from the fixed map, never from the request
+            jdbc.sql("UPDATE core.applications SET " + CLEARABLE.get(field) + " = NULL, updated_at = now() WHERE id = ?")
+                    .param(id).update();
         }
         return get(user, id);
     }

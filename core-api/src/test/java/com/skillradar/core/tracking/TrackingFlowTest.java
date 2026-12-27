@@ -155,6 +155,24 @@ class TrackingFlowTest extends IntegrationTest {
     }
 
     @Test
+    void datesCanBeSetAndCleared() throws Exception {
+        MvcResult m = send(post("/api/v1/applications"), "{\"company\":\"Initech\",\"title\":\"SWE Intern\"}");
+        int id = read(m, "$.id");
+        MvcResult set = send(patch("/api/v1/applications/" + id),
+                "{\"oaDeadline\":\"2027-01-10T23:59:00Z\",\"interviewAt\":\"2027-01-20T15:00:00Z\"}");
+        assertThat((String) read(set, "$.oaDeadline")).startsWith("2027-01-10");
+
+        // null means "unchanged"; clear empties a date
+        MvcResult cleared = send(patch("/api/v1/applications/" + id), "{\"oaDeadline\":null,\"clear\":[\"oaDeadline\"]}");
+        assertThat(cleared.getResponse().getStatus()).isEqualTo(200);
+        assertThat((Object) read(cleared, "$.oaDeadline")).isNull();
+        assertThat((String) read(cleared, "$.interviewAt")).startsWith("2027-01-20");
+
+        assertThat(send(patch("/api/v1/applications/" + id), "{\"clear\":[\"notes\"]}").getResponse().getStatus())
+                .isEqualTo(400);
+    }
+
+    @Test
     void applicationsArePrivateAndShowPostingStatus() throws Exception {
         MvcResult closed = send(post("/api/v1/applications"), "{\"jobId\":20}");
         assertThat((String) read(closed, "$.jobStatus")).isEqualTo("CLOSED");

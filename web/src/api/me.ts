@@ -255,7 +255,13 @@ export function useCreateApplication() {
 export function useUpdateApplication() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, ...changes }: { id: number } & Partial<Pick<Application, 'status' | 'notes' | 'oaDeadline' | 'interviewAt' | 'appliedAt'>>) =>
+    // null in a PATCH means "unchanged"; dates to empty go in `clear`.
+    mutationFn: ({
+      id,
+      ...changes
+    }: { id: number } & Partial<Pick<Application, 'status' | 'notes' | 'oaDeadline' | 'interviewAt' | 'appliedAt'>> & {
+      clear?: ('oaDeadline' | 'interviewAt' | 'appliedAt')[]
+    }) =>
       apiJson<Application>(`/api/v1/applications/${id}`, jsonBody('PATCH', changes)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
   })

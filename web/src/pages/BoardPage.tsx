@@ -75,8 +75,10 @@ function Detail({ id, onClose }: { id: number; onClose: () => void }) {
   const [showJd, setShowJd] = useState(false)
   if (!q.data) return null
   const a = q.data.application
-  const setDate = (field: 'oaDeadline' | 'interviewAt' | 'appliedAt', v: string) =>
-    v && update.mutate({ id, [field]: new Date(v).toISOString() })
+  const setDate = (field: 'oaDeadline' | 'interviewAt' | 'appliedAt', v: string) => {
+    if (v) update.mutate({ id, [field]: new Date(v).toISOString() })
+    else if (a[field]) update.mutate({ id, clear: [field] })
+  }
 
   return (
     <aside className="drawer" aria-label="Application details">

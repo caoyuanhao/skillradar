@@ -208,6 +208,34 @@ def week_bounds(week: date) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=7)
 
 
+# Earliest moment whose weeks changed since `since`: jobs whose closing was
+# recorded since then (closed_at is the last sighting, often in a week that
+# was already built; deactivated boards and expired empty guards close jobs
+# weeks back), and versions profiled since then (extraction catching up).
+DIRTY_SQL = """
+SELECT least(
+    (SELECT min(closed_at) FROM ingestion.jobs
+     WHERE status = 'CLOSED' AND last_checked_at >= %(since)s),
+    (SELECT min(v.captured_at) FROM skills.job_profiles p
+     JOIN ingestion.job_versions v ON v.id = p.job_version_id
+     WHERE p.extracted_at >= %(since)s))
+"""
+
+
+def weeks_to_build(
+    weeks: list[date], last_weeks: int, rebuild_all: bool, dirty_from: datetime | None
+) -> list[date]:
+    """All weeks, or the last N plus every week from the earliest dirty one.
+
+    Week start <= the dirty moment < next week start, so its week is the
+    first one whose numbers can differ."""
+    if rebuild_all or not last_weeks:
+        return weeks
+    recent = set(weeks[-last_weeks:])
+    first_dirty = monday(dirty_from.astimezone(UTC).date()) if dirty_from else None
+    return [w for w in weeks if w in recent or (first_dirty is not None and w >= first_dirty)]
+
+
 def build_week(conn: psycopg.Connection, week: date, tracking_start: datetime) -> int:
     start, end = week_bounds(week)
     with conn.transaction():
@@ -228,7 +256,8 @@ def build_cohorts(conn: psycopg.Connection) -> None:
 
 def build_all(db: str, last_weeks: int, cohorts: bool) -> None:
     """One build. Rebuilds every week when the taxonomy changed since the
-    last run (the corpus was re-extracted), otherwise the last N weeks."""
+    last run (the corpus was re-extracted), otherwise the last N weeks plus
+    older weeks that changed since the previous run (see DIRTY_SQL)."""
     t0 = time.monotonic()
     with psycopg.connect(db, autocommit=True) as conn:
         (tracking_start,) = conn.execute("SELECT min(first_seen_at) FROM ingestion.jobs").fetchone()
@@ -236,8 +265,11 @@ def build_all(db: str, last_weeks: int, cohorts: bool) -> None:
             "SELECT taxonomy_version FROM skills.job_profiles"
             " GROUP BY 1 ORDER BY count(*) DESC LIMIT 1"
         ).fetchone()
+        # since: when the previous run started, minus a margin for
+        # transactions that were in flight while it read
         prev = conn.execute(
-            "SELECT taxonomy FROM skills.trend_runs ORDER BY id DESC LIMIT 1"
+            "SELECT taxonomy, built_at - make_interval(secs => duration_ms / 1000.0)"
+            " - interval '10 minutes' FROM skills.trend_runs ORDER BY id DESC LIMIT 1"
         ).fetchone()
         first = monday(tracking_start.astimezone(UTC).date())
         current = monday(datetime.now(UTC).date())
@@ -246,8 +278,13 @@ def build_all(db: str, last_weeks: int, cohorts: bool) -> None:
         while w <= current:
             weeks.append(w)
             w += timedelta(days=7)
-        if last_weeks and prev is not None and prev[0] == taxonomy:
-            weeks = weeks[-last_weeks:]
+        rebuild_all = prev is None or prev[0] != taxonomy
+        dirty_from = None
+        if last_weeks and not rebuild_all:
+            (dirty_from,) = conn.execute(DIRTY_SQL, {"since": prev[1]}).fetchone()
+        weeks = weeks_to_build(weeks, last_weeks, rebuild_all, dirty_from)
+        if dirty_from is not None and len(weeks) > last_weeks:
+            print(f"older weeks changed since the last run: from {weeks[0]}", flush=True)
         total = 0
         for w in weeks:
             ts = time.monotonic()

@@ -5,6 +5,12 @@
 #   Add Kafka web UI:      ... --profile tools up -d
 #
 # Every variable has a default, so a .env file is optional (see .env.example).
+#
+# Every published port binds to 127.0.0.1: Docker-published ports bypass the
+# host firewall, and on an untrusted Wi-Fi anything on 0.0.0.0 is reachable by
+# the whole network (Postgres superuser, Redis, unsigned S3, the judge).
+# To reach the web UI from another device, set WEB_BIND_ADDR (e.g. a Tailscale
+# or LAN address) - only the web port; nginx proxies /api and /graphql.
 # Memory limits are sized for a laptop with ~4 GB given to Docker.
 
 name: skillradar
@@ -28,7 +34,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-skillradar}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skillradar}
       POSTGRES_DB: ${POSTGRES_DB:-skillradar}
-    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./initdb:/docker-entrypoint-initdb.d:ro
@@ -43,7 +49,7 @@ services:
     image: redis:7.4.12-alpine
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
-    ports: ["${REDIS_PORT:-6379}:6379"]
+    ports: ["127.0.0.1:${REDIS_PORT:-6379}:6379"]
     volumes: [redisdata:/data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -67,7 +73,7 @@ services:
       - --default-log-level=warn
       - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
       - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:${KAFKA_EXTERNAL_PORT:-19092}
-    ports: ["${KAFKA_EXTERNAL_PORT:-19092}:19092"]
+    ports: ["127.0.0.1:${KAFKA_EXTERNAL_PORT:-19092}:19092"]
     volumes: [redpandadata:/var/lib/redpanda/data]
     healthcheck:
       test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
@@ -81,7 +87,7 @@ services:
     image: chrislusf/seaweedfs:4.52
     restart: unless-stopped
     command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-master.volumeSizeLimitMB=128", "-volume.max=8"]
-    ports: ["${S3_PORT:-8333}:8333"]
+    ports: ["127.0.0.1:${S3_PORT:-8333}:8333"]
     volumes: [s3data:/data]
     healthcheck:
       # 127.0.0.1, not localhost: localhost resolves to ::1 and SeaweedFS binds IPv4 only.
@@ -96,7 +102,7 @@ services:
     profiles: ["tools"]
     environment:
       KAFKA_BROKERS: redpanda:9092
-    ports: ["${REDPANDA_CONSOLE_PORT:-8088}:8080"]
+    ports: ["127.0.0.1:${REDPANDA_CONSOLE_PORT:-8088}:8080"]
     depends_on:
       redpanda: { condition: service_healthy }
     mem_limit: 256m
@@ -116,7 +122,7 @@ services:
       # Base64 HMAC key for access tokens; unset = random per start (dev).
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
-    ports: ["${CORE_API_PORT:-8080}:8080"]
+    ports: ["127.0.0.1:${CORE_API_PORT:-8080}:8080"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -134,7 +140,7 @@ services:
       SEED_FILE: /data/companies.csv
     volumes:
       - ../../data:/data:ro
-    ports: ["${INGESTION_PORT:-8081}:8081"]
+    ports: ["127.0.0.1:${INGESTION_PORT:-8081}:8081"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -154,7 +160,7 @@ services:
       TAXONOMY_FILE: /data/skills/taxonomy.yaml
     volumes:
       - ../../data:/data:ro
-    ports: ["${SKILL_EXTRACTOR_PORT:-8083}:8083"]
+    ports: ["127.0.0.1:${SKILL_EXTRACTOR_PORT:-8083}:8083"]
     depends_on:
       postgres: { condition: service_healthy }
       redpanda: { condition: service_healthy }
@@ -204,7 +210,7 @@ services:
     environment:
       <<: *app-env
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    ports: ["${ANALYTICS_PORT:-8001}:8000"]
+    ports: ["127.0.0.1:${ANALYTICS_PORT:-8001}:8000"]
     depends_on:
       postgres: { condition: service_healthy }
     mem_limit: 256m
@@ -225,7 +231,7 @@ services:
     environment:
       <<: *app-env
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-    ports: ["${INTERVIEW_PORT:-8002}:8000"]
+    ports: ["127.0.0.1:${INTERVIEW_PORT:-8002}:8000"]
     depends_on:
       postgres: { condition: service_healthy }
     mem_limit: 256m
@@ -233,7 +239,7 @@ services:
   web:
     <<: *app-defaults
     build: ../../web
-    ports: ["${WEB_PORT:-3000}:80"]
+    ports: ["${WEB_BIND_ADDR:-127.0.0.1}:${WEB_PORT:-3000}:80"]
     depends_on: [core-api]
     mem_limit: 64m
 

@@ -1,5 +1,6 @@
 // Service registry + health normalization for the P0 status page.
-// Every service is reached through the same-origin path /svc/<name>/...
+// Each health check goes through the same-origin path /svc/<name>/<health>
+// (nginx forwards only those exact paths)
 // (Vite dev proxy locally, nginx in the container), so there is no CORS.
 
 export type Status = 'UP' | 'DOWN' | 'UNREACHABLE'

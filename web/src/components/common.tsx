@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { errorHint } from '../lib/errors'
 import { pct } from '../lib/format'
 
 export function Loading({ what }: { what: string }) {
@@ -11,14 +12,12 @@ export function Loading({ what }: { what: string }) {
 
 export function ErrorBox({ error }: { error: unknown }) {
   const msg = error instanceof Error ? error.message : String(error)
+  const hint = errorHint(error)
   return (
     <div className="card error-box" role="alert">
-      <strong>Could not load trend data.</strong>
+      <strong>Could not load this.</strong>
       <p className="small">{msg}</p>
-      <p className="small muted">
-        Check that core-api (8080) and analytics (8001) are running and that the trend tables have
-        been built.
-      </p>
+      {hint && <p className="small muted">{hint}</p>}
     </div>
   )
 }

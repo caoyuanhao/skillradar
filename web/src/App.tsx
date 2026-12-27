@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Suspense, lazy } from 'react'
-import { BrowserRouter, NavLink, Route, Routes } from 'react-router'
+import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { AuthProvider, RequireAuth, useAuth } from './auth/AuthContext'
 import { NotificationBell } from './components/NotificationBell'
 import AuthPage from './pages/AuthPage'
@@ -69,6 +70,12 @@ function Nav() {
   )
 }
 
+/** Error boundary that resets when the user navigates to another page. */
+function PageBoundary({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation()
+  return <ErrorBoundary key={pathname}>{children}</ErrorBoundary>
+}
+
 const mine = (el: React.ReactNode) => <RequireAuth>{el}</RequireAuth>
 
 export default function App() {
@@ -78,6 +85,7 @@ export default function App() {
         <AuthProvider>
           <Nav />
           <main className="page">
+            <PageBoundary>
             <Suspense fallback={<p className="muted">Loading…</p>}>
               <Routes>
                 <Route path="/" element={<SkillsPage />} />
@@ -103,6 +111,7 @@ export default function App() {
                 <Route path="*" element={<p className="muted">Page not found.</p>} />
               </Routes>
             </Suspense>
+            </PageBoundary>
           </main>
         </AuthProvider>
       </BrowserRouter>

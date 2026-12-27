@@ -283,7 +283,7 @@ type Connector interface {
 **实现情况（P5.2 提交队列）**：
 - `practice` schema 由 core-api 的 Flyway 管理（V6）：`problems`（限时、限内存、checker、origin、status）、`test_cases`（is_sample）、`submissions`（queued → running → done，attempts，results jsonb）。测试数据暂存数据库而非对象存储（题目规模小，事务内一并读取）；生成题（P6）测试数据量大时再改存 S3。
 - core-api `POST /api/v1/submissions`：校验题目已发布且有测试、语言、源码 ≤ 64 KB；每用户最多 3 个未完成、每分钟 10 次（Redis 固定窗口）；提交后经 Kafka `judge.requests` 通知（事务提交后发送）。
-- judge worker（消费组 `judge`）：条件 UPDATE 认领（重复消息无副作用）→ 读题目与用例 → 沙箱判题 → 写回结果（仅限认领它的 attempt）→ 发 `judge.results`。**数据库是事实来源**：清扫器每 30 s 补发排队超过 1 分钟的提交、回收 worker 失联的提交；SE 最多重试 3 次；停机时进行中的提交有 20 s 收尾，之后归还且不计次数。
+- judge worker（消费组 `judge`）：条件 UPDATE 认领（重复消息无副作用）→ 读题目与用例 → 沙箱判题 → 写回结果（仅限认领它的 attempt）→ 发 `judge.results`。**数据库是事实来源**：清扫器每 30 s 补发排队超过 1 分钟的提交、回收 worker 失联的提交（判题期间每 10 s 写一次 `heartbeat_at`，1 分钟没有心跳即视为失联，崩溃后约 1–1.5 分钟恢复；单次判题上限仍是 10 分钟）；SE 最多重试 3 次；停机时进行中的提交有 20 s 收尾，之后归还且不计次数。
 - 隐藏用例只保存判定、时间、内存，不保存输出与 stderr（否则可借此泄露输入）。
 - 提交随账号导出、随账号级联删除。
 

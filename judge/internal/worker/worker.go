@@ -65,7 +65,8 @@ type Judge interface {
 type Config struct {
 	Workers       int           // submissions judged at once
 	QueuedGrace   time.Duration // re-announce submissions queued longer than this
-	RunningStale  time.Duration // a running submission older than this lost its worker
+	RunningStale  time.Duration // a running submission without a heartbeat for this long lost its worker
+	Heartbeat     time.Duration // how often a running submission's heartbeat is refreshed
 	SweepEvery    time.Duration
 	JobTimeout    time.Duration // upper bound for one submission
 	ShutdownGrace time.Duration // how long in-flight submissions may finish on shutdown
@@ -81,8 +82,11 @@ func (c *Config) defaults() {
 	if c.JobTimeout <= 0 {
 		c.JobTimeout = 10 * time.Minute
 	}
+	if c.Heartbeat <= 0 {
+		c.Heartbeat = 10 * time.Second
+	}
 	if c.RunningStale <= 0 {
-		c.RunningStale = c.JobTimeout + 2*time.Minute
+		c.RunningStale = 6 * c.Heartbeat // several missed beats, not one slow query
 	}
 	if c.SweepEvery <= 0 {
 		c.SweepEvery = 30 * time.Second
@@ -215,7 +219,9 @@ func (w *Worker) Handle(ctx context.Context, id int64) {
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, w.Config.JobTimeout)
+	stopBeat := w.heartbeat(runCtx, job)
 	res, err := w.Judge.Run(runCtx, job.Request)
+	stopBeat()
 	cancel()
 
 	// Shutdown cut the job short: hand it back without spending an attempt.
@@ -251,6 +257,28 @@ func (w *Worker) Handle(ctx context.Context, id int64) {
 		SubmissionID: id, UserID: job.UserID, ProblemID: job.ProblemID,
 		Verdict: res.Verdict, Passed: res.Passed, Total: res.Total,
 	})
+}
+
+// heartbeat refreshes the job's heartbeat until the returned stop is called.
+func (w *Worker) heartbeat(ctx context.Context, job *Job) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(w.Config.Heartbeat)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := w.Store.Heartbeat(ctx, job); err != nil && ctx.Err() == nil {
+					w.Log.Warn("heartbeat failed", "submission", job.SubmissionID, "err", err)
+				}
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
 }
 
 // announce publishes judge.completed. The verdict is already stored, so a

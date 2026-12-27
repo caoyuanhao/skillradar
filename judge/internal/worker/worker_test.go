@@ -436,3 +436,40 @@ func contains(xs []int64, x int64) bool {
 	}
 	return false
 }
+
+func TestHeartbeatDecidesWhenRunningIsStale(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	id := e.submit(t)
+	job, err := e.worker.Store.Claim(ctx, id)
+	if err != nil || job == nil {
+		t.Fatalf("claim: %v %v", job, err)
+	}
+	// a long run that is still beating is left alone
+	if _, err := e.db.Exec(ctx, `UPDATE practice.submissions SET started_at = now() - interval '1 hour' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.worker.Store.Heartbeat(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.worker.Store.Sweep(ctx, time.Hour, time.Minute)
+	if err != nil || contains(res.Reannounce, id) {
+		t.Fatalf("fresh heartbeat swept: %+v %v", res, err)
+	}
+	// the worker died: no beat for longer than RunningStale
+	if _, err := e.db.Exec(ctx, `UPDATE practice.submissions SET heartbeat_at = now() - interval '2 minutes' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	res, err = e.worker.Store.Sweep(ctx, time.Hour, time.Minute)
+	if err != nil || !contains(res.Reannounce, id) {
+		t.Fatalf("stale heartbeat not swept: %+v %v", res, err)
+	}
+	// the dead worker's attempt can no longer keep the job alive
+	if err := e.worker.Store.Heartbeat(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	var hb *time.Time
+	if err := e.db.QueryRow(ctx, `SELECT heartbeat_at FROM practice.submissions WHERE id = $1`, id).Scan(&hb); err != nil || hb != nil {
+		t.Fatalf("heartbeat after requeue: %v %v", hb, err)
+	}
+}

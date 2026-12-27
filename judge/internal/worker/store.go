@@ -52,7 +52,7 @@ func (s *Store) Claim(ctx context.Context, id int64) (*Job, error) {
 	var checkerJSON []byte
 	err = tx.QueryRow(ctx, `
 		UPDATE practice.submissions s
-		SET status = 'running', attempts = attempts + 1, started_at = now()
+		SET status = 'running', attempts = attempts + 1, started_at = now(), heartbeat_at = now()
 		FROM practice.problems p
 		WHERE s.id = $1 AND s.status = 'queued' AND p.id = s.problem_id
 		RETURNING s.user_id, s.problem_id, s.attempts, s.language, s.source,
@@ -147,7 +147,7 @@ func (s *Store) Finish(ctx context.Context, j *Job, res sandbox.Result) (bool, e
 func (s *Store) Retry(ctx context.Context, j *Job, message string) (bool, error) {
 	tag, err := s.DB.Exec(ctx, `
 		UPDATE practice.submissions
-		SET status = 'queued', enqueued_at = now(), started_at = NULL, message = $3
+		SET status = 'queued', enqueued_at = now(), started_at = NULL, heartbeat_at = NULL, message = $3
 		WHERE id = $1 AND attempts = $2 AND status = 'running'`, j.SubmissionID, j.Attempt, message)
 	if err != nil {
 		return false, err
@@ -160,7 +160,16 @@ func (s *Store) Retry(ctx context.Context, j *Job, message string) (bool, error)
 func (s *Store) Release(ctx context.Context, j *Job) error {
 	_, err := s.DB.Exec(ctx, `
 		UPDATE practice.submissions
-		SET status = 'queued', attempts = attempts - 1, started_at = NULL, enqueued_at = now() - interval '1 day'
+		SET status = 'queued', attempts = attempts - 1, started_at = NULL, heartbeat_at = NULL, enqueued_at = now() - interval '1 day'
+		WHERE id = $1 AND attempts = $2 AND status = 'running'`, j.SubmissionID, j.Attempt)
+	return err
+}
+
+// Heartbeat marks the job as still being judged. It matches the attempt, so
+// a worker that lost the job to the sweeper cannot keep it alive.
+func (s *Store) Heartbeat(ctx context.Context, j *Job) error {
+	_, err := s.DB.Exec(ctx, `
+		UPDATE practice.submissions SET heartbeat_at = now()
 		WHERE id = $1 AND attempts = $2 AND status = 'running'`, j.SubmissionID, j.Attempt)
 	return err
 }
@@ -173,7 +182,7 @@ type SweepResult struct {
 
 // Sweep recovers lost work: submissions still queued after queuedGrace
 // (their message was lost or a retry is due) and submissions running longer
-// than runningStale (their worker died).
+// without a heartbeat for runningStale (their worker died).
 func (s *Store) Sweep(ctx context.Context, queuedGrace, runningStale time.Duration) (SweepResult, error) {
 	var out SweepResult
 	collect := func(sql string, args ...any) ([]int64, error) {
@@ -189,14 +198,14 @@ func (s *Store) Sweep(ctx context.Context, queuedGrace, runningStale time.Durati
 		SET status = 'done', verdict = 'SE', finished_at = now(),
 		    message = COALESCE(message || '; ', '') || 'judging failed ' || attempts || ' times'
 		WHERE status IN ('running', 'queued') AND attempts >= $1
-		  AND COALESCE(started_at, enqueued_at) < now() - make_interval(secs => $2)
+		  AND COALESCE(heartbeat_at, started_at, enqueued_at) < now() - make_interval(secs => $2)
 		RETURNING id`, MaxAttempts, runningStale.Seconds()); err != nil {
 		return out, err
 	}
 	if out.Reannounce, err = collect(`
 		UPDATE practice.submissions
-		SET status = 'queued', started_at = NULL, enqueued_at = now()
-		WHERE (status = 'running' AND started_at < now() - make_interval(secs => $1) AND attempts < $3)
+		SET status = 'queued', started_at = NULL, heartbeat_at = NULL, enqueued_at = now()
+		WHERE (status = 'running' AND COALESCE(heartbeat_at, started_at) < now() - make_interval(secs => $1) AND attempts < $3)
 		   OR (status = 'queued' AND enqueued_at < now() - make_interval(secs => $2) AND attempts < $3)
 		RETURNING id`, runningStale.Seconds(), queuedGrace.Seconds(), MaxAttempts); err != nil {
 		return out, err

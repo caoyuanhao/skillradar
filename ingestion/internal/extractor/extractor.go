@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"runtime"
 	"sync"
@@ -140,57 +141,106 @@ func (s *Service) Backfill(ctx context.Context) (int, error) {
 // idempotent, so redelivery is harmless).
 func (s *Service) Consume(ctx context.Context, client *kgo.Client) {
 	s.Log.Info("event consumer started")
+	consumeLoop(ctx, client, s.handleBatch, 5*time.Second, s.Log)
+	s.Log.Info("event consumer stopped")
+}
+
+// handleBatch extracts and saves the versions a batch of events announces.
+func (s *Service) handleBatch(ctx context.Context, records []*kgo.Record) error {
+	var xs []store.Extraction
+	for _, r := range records {
+		v, ok, err := s.versionFor(ctx, r)
+		if err != nil {
+			return fmt.Errorf("event at offset %d: %w", r.Offset, err)
+		}
+		if !ok {
+			continue
+		}
+		x, err := s.extractOne(ctx, v)
+		if err != nil {
+			return fmt.Errorf("extract job %d: %w", v.JobID, err)
+		}
+		xs = append(xs, x)
+	}
+	if err := s.Store.SaveExtractions(ctx, xs); err != nil {
+		return fmt.Errorf("save: %w", err)
+	}
+	if len(xs) > 0 {
+		s.Log.Info("extracted from events", "versions", len(xs))
+	}
+	return nil
+}
+
+// consumeLoop polls, hands each batch to handle and commits it once handled.
+//
+// A failed batch is not committed, and that alone would not bring it back:
+// the client's fetch position is already past it, so the next good batch
+// would commit over it. The partitions are rewound to the batch's first
+// offsets instead, and the batch is fetched again after retryAfter. After
+// maxBatchAttempts failures in a row the batch is committed anyway, so one
+// event that can never be handled does not stall its partition; the
+// periodic backfill extracts whatever it announced.
+func consumeLoop(ctx context.Context, client *kgo.Client, handle func(context.Context, []*kgo.Record) error,
+	retryAfter time.Duration, log *slog.Logger) {
+	failures := 0
 	for {
 		fetches := client.PollFetches(ctx)
 		if ctx.Err() != nil {
-			s.Log.Info("event consumer stopped")
 			return
 		}
 		fetches.EachError(func(topic string, p int32, err error) {
-			s.Log.Warn("fetch error", "topic", topic, "partition", p, "err", err)
+			log.Warn("fetch error", "topic", topic, "partition", p, "err", err)
 		})
-		var xs []store.Extraction
-		var records []*kgo.Record
-		failed := false
-		fetches.EachRecord(func(r *kgo.Record) {
-			records = append(records, r)
-			if failed {
-				return
-			}
-			v, ok, err := s.versionFor(ctx, r)
-			if err != nil {
-				failed = true
-				s.Log.Warn("event handling failed", "err", err)
-				return
-			}
-			if !ok {
-				return
-			}
-			x, err := s.extractOne(ctx, v)
-			if err != nil {
-				failed = true
-				s.Log.Warn("extraction failed", "job_id", v.JobID, "err", err)
-				return
-			}
-			xs = append(xs, x)
-		})
-		if failed {
-			// Do not commit; the periodic backfill catches anything missed.
-			time.Sleep(5 * time.Second)
+		records := fetches.Records()
+		if len(records) == 0 {
 			continue
 		}
-		if err := s.Store.SaveExtractions(ctx, xs); err != nil {
-			s.Log.Warn("save failed", "err", err)
-			time.Sleep(5 * time.Second)
+		if err := handle(ctx, records); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			failures++
+			if failures >= maxBatchAttempts {
+				log.Error("event batch keeps failing; skipping it, the backfill will catch up",
+					"records", len(records), "attempts", failures, "err", err)
+				failures = 0
+				if err := client.CommitRecords(ctx, records...); err != nil && ctx.Err() == nil {
+					log.Warn("commit offsets", "err", err)
+				}
+				continue
+			}
+			log.Warn("event batch failed; will retry it", "records", len(records), "attempt", failures, "err", err)
+			client.SetOffsets(rewindTo(records))
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(retryAfter):
+			}
 			continue
 		}
-		if len(xs) > 0 {
-			s.Log.Info("extracted from events", "versions", len(xs))
-		}
+		failures = 0
 		if err := client.CommitRecords(ctx, records...); err != nil && ctx.Err() == nil {
-			s.Log.Warn("commit offsets", "err", err)
+			log.Warn("commit offsets", "err", err)
 		}
 	}
+}
+
+const maxBatchAttempts = 5
+
+// rewindTo returns, per partition, the first offset of the batch.
+func rewindTo(records []*kgo.Record) map[string]map[int32]kgo.EpochOffset {
+	out := map[string]map[int32]kgo.EpochOffset{}
+	for _, r := range records {
+		ps := out[r.Topic]
+		if ps == nil {
+			ps = map[int32]kgo.EpochOffset{}
+			out[r.Topic] = ps
+		}
+		if cur, ok := ps[r.Partition]; !ok || r.Offset < cur.Offset {
+			ps[r.Partition] = kgo.EpochOffset{Epoch: r.LeaderEpoch, Offset: r.Offset}
+		}
+	}
+	return out
 }
 
 // versionFor decides whether an event announces new content to extract.

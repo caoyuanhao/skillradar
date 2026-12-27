@@ -3,6 +3,7 @@ package diff
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"skillradar/ingestion/internal/connector"
 )
@@ -158,5 +159,31 @@ func TestChanged(t *testing.T) {
 	}
 	if !(Plan{Close: []Existing{{}}}).Changed() {
 		t.Error("close should count as a change")
+	}
+}
+
+func TestEmptyGuardExpires(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	opt := DefaultOptions()
+	opt.Now = now
+	lastSeen := func(e Existing, ago time.Duration) Existing { e.LastSeenAt = now.Add(-ago); return e }
+
+	// listed two days ago: an empty response is a hiccup
+	recent := []Existing{lastSeen(open("a", "h", 0), 48*time.Hour), lastSeen(open("b", "h", 0), 9*24*time.Hour),
+		lastSeen(open("c", "h", 2), 9*24*time.Hour)}
+	if p := Compute(recent, nil, opt); p.Anomaly == "" || len(p.Miss)+len(p.Close) != 0 {
+		t.Fatalf("guard should hold: %+v", p)
+	}
+	// none listed for over a week: the board really is empty, misses count again
+	stale := []Existing{lastSeen(open("a", "h", 0), 8*24*time.Hour), lastSeen(open("b", "h", 0), 9*24*time.Hour),
+		lastSeen(open("c", "h", 2), 9*24*time.Hour)}
+	p := Compute(stale, nil, opt)
+	if p.Anomaly != "" || len(p.Miss) != 2 || len(p.Close) != 1 || p.Close[0].ExternalID != "c" {
+		t.Fatalf("guard should have expired: %+v", p)
+	}
+	// without Now (or with GuardExpiry 0) the guard never expires
+	opt.Now = time.Time{}
+	if p := Compute(stale, nil, opt); p.Anomaly == "" {
+		t.Fatalf("guard without Now: %+v", p)
 	}
 }

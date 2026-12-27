@@ -5,6 +5,7 @@ package diff
 
 import (
 	"fmt"
+	"time"
 
 	"skillradar/ingestion/internal/connector"
 )
@@ -22,6 +23,7 @@ type Existing struct {
 	ContentHash string
 	MissCount   int
 	Version     int
+	LastSeenAt  time.Time // last time a listing contained the job
 }
 
 // Fetched is one job from the ATS after normalization.
@@ -60,9 +62,18 @@ type Options struct {
 	// EmptyGuard: an empty listing is an anomaly when at least this many jobs
 	// are currently open. 0 disables the guard.
 	EmptyGuard int
+	// GuardExpiry: the guard stops protecting a company none of whose open
+	// jobs was listed for this long. A board that is empty for a week has
+	// moved off the ATS (or really has no openings), not hiccupped; without
+	// the expiry its jobs stayed open forever. 0 never expires.
+	GuardExpiry time.Duration
+	// Now is the sync time, for GuardExpiry.
+	Now time.Time
 }
 
-func DefaultOptions() Options { return Options{CloseAfter: 3, EmptyGuard: 3} }
+func DefaultOptions() Options {
+	return Options{CloseAfter: 3, EmptyGuard: 3, GuardExpiry: 7 * 24 * time.Hour}
+}
 
 // Changed reports whether the plan alters anything readers care about.
 func (p Plan) Changed() bool {
@@ -77,10 +88,14 @@ func Compute(existing []Existing, fetched []Fetched, opt Options) Plan {
 
 	byID := make(map[string]Existing, len(existing))
 	open := 0
+	var newest time.Time // last time any open job was listed
 	for _, e := range existing {
 		byID[e.ExternalID] = e
 		if e.Status == StatusOpen {
 			open++
+			if e.LastSeenAt.After(newest) {
+				newest = e.LastSeenAt
+			}
 		}
 	}
 
@@ -105,7 +120,8 @@ func Compute(existing []Existing, fetched []Fetched, opt Options) Plan {
 		}
 	}
 
-	if len(seen) == 0 && opt.EmptyGuard > 0 && open >= opt.EmptyGuard {
+	expired := opt.GuardExpiry > 0 && !opt.Now.IsZero() && opt.Now.Sub(newest) >= opt.GuardExpiry
+	if len(seen) == 0 && opt.EmptyGuard > 0 && open >= opt.EmptyGuard && !expired {
 		p.Anomaly = fmt.Sprintf("listing returned 0 jobs while %d are open; misses suppressed", open)
 		return p
 	}

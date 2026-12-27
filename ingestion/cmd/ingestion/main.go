@@ -174,6 +174,12 @@ func serve(ctx context.Context, log *slog.Logger) error {
 
 	var wg sync.WaitGroup
 	if cfg.SchedulerEnabled {
+		// Jobs of companies deactivated before deactivation closed them.
+		if n, err := st.CloseJobsOfInactive(ctx); err != nil {
+			log.Error("close jobs of inactive companies", "err", err)
+		} else if n > 0 {
+			log.Info("closed jobs of inactive companies", "jobs", n)
+		}
 		wg.Go(func() { sched.Run(ctx) })
 	}
 	if cfg.RelayEnabled {

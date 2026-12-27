@@ -51,6 +51,9 @@ func (s *Store) ApplySync(ctx context.Context, c Company, trigger string, starte
 	}
 
 	now := time.Now().UTC()
+	if opt.Now.IsZero() {
+		opt.Now = now
+	}
 	plan := diff.Compute(existing, fetched, opt)
 	stats, err := applyPlan(ctx, tx, c, plan, now)
 	if err != nil {
@@ -119,14 +122,14 @@ func (s *Store) ApplyJobRefresh(ctx context.Context, jobID int64, fetched *diff.
 }
 
 func loadExisting(ctx context.Context, tx pgx.Tx, where string, arg any) ([]diff.Existing, error) {
-	rows, err := tx.Query(ctx, `SELECT id, external_id, status, content_hash, miss_count, current_version
-		FROM ingestion.jobs WHERE `+where, arg)
+	rows, err := tx.Query(ctx, `SELECT id, external_id, status, content_hash, miss_count, current_version,
+		last_seen_at FROM ingestion.jobs WHERE `+where, arg)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (diff.Existing, error) {
 		var e diff.Existing
-		err := r.Scan(&e.JobID, &e.ExternalID, &e.Status, &e.ContentHash, &e.MissCount, &e.Version)
+		err := r.Scan(&e.JobID, &e.ExternalID, &e.Status, &e.ContentHash, &e.MissCount, &e.Version, &e.LastSeenAt)
 		return e, err
 	})
 }
@@ -221,7 +224,10 @@ func applyPlan(ctx context.Context, tx pgx.Tx, c Company, p diff.Plan, now time.
 	}
 	for _, e := range p.Close {
 		var payload events.JobPayload
-		if err := tx.QueryRow(ctx, `UPDATE ingestion.jobs SET status = 'CLOSED', closed_at = $2,
+		// closed_at is when the job was last listed, not when its absence was
+		// confirmed (CloseAfter syncs later, days on a cold board): trends
+		// would otherwise count it as open for those days.
+		if err := tx.QueryRow(ctx, `UPDATE ingestion.jobs SET status = 'CLOSED', closed_at = last_seen_at,
 			miss_count = miss_count + 1, last_checked_at = $2 WHERE id = $1
 			RETURNING external_id, title, location, url, current_version, content_hash`, e.JobID, now).
 			Scan(&payload.ExternalID, &payload.Title, &payload.Location, &payload.URL, &payload.Version, &payload.ContentHash); err != nil {

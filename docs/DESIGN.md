@@ -147,6 +147,9 @@ type Connector interface {
    - hash 变化 → INSERT 新 version，发 `job.updated`
    - 未返回 → `miss_count += 1`；`miss_count >= 3` → `status=CLOSED`，发 `job.closed`
    - 再次出现 → `miss_count = 0`（若已关闭则重开，发 `job.reopened`）
+   - `closed_at` 记为最后一次被列出的时间（`last_seen_at`），而不是确认消失的时间（连续 3 次未出现，冷门公司要晚 5–8 天），否则趋势会把它多算成几天"在招"。
+   - 空列表保护：有 ≥3 个在招岗位时整页返回空，视为异常，本次不计 miss。保护有效期 7 天：该公司所有在招岗位都已超过 7 天未被列出，说明招聘页是真空了（公司迁走了 ATS），miss 照常累计。没有这个期限时，迁走的公司岗位会永远"在招"。
+   - 公司因连续 404 被停用时，同一事务内关闭其全部在招岗位（发 `job.closed`）；启动时补关历史上已停用公司遗留的在招岗位（幂等）。
 4. 所有写入与 outbox 记录在同一事务；relay 进程把 outbox 投递到 Kafka。
 5. 写入幂等：`ON CONFLICT (source, external_id)`。
 

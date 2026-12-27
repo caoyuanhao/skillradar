@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skillradar/ingestion/internal/diff"
 )
 
 var ErrNotFound = errors.New("not found")
@@ -123,9 +125,67 @@ func (s *Store) ScheduleNext(ctx context.Context, id int64, next time.Time, tier
 
 // Deactivate stops scheduling a company (e.g. its board no longer exists).
 // Its jobs are kept; re-enable with UPDATE ... SET active = true.
+// Deactivate stops syncing a company whose board is gone and closes its open
+// jobs (with job.closed events): nothing would ever close them otherwise,
+// and trends would count them as open forever.
 func (s *Store) Deactivate(ctx context.Context, id int64, reason string) error {
-	_, err := s.pool.Exec(ctx, `UPDATE ingestion.companies SET active = false, last_error = $2 WHERE id = $1`, id, reason)
+	_, err := s.closeAllOpen(ctx, id, &reason)
 	return err
+}
+
+// CloseJobsOfInactive closes the open jobs of companies that are already
+// inactive (deactivated before Deactivate closed their jobs). Idempotent;
+// run at startup. Returns the number of jobs closed.
+func (s *Store) CloseJobsOfInactive(ctx context.Context) (int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT c.id FROM ingestion.companies c
+		JOIN ingestion.jobs j ON j.company_id = c.id AND j.status = 'OPEN' WHERE NOT c.active ORDER BY c.id`)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	for _, id := range ids {
+		n, err := s.closeAllOpen(ctx, id, nil)
+		if err != nil {
+			return total, fmt.Errorf("company %d: %w", id, err)
+		}
+		total += n
+	}
+	return total, nil
+}
+
+// closeAllOpen closes every open job of the company in one transaction and,
+// when reason is set, deactivates the company in the same transaction.
+func (s *Store) closeAllOpen(ctx context.Context, id int64, reason *string) (int, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+
+	var c Company
+	if err := tx.QueryRow(ctx, `SELECT id, name, ats, board_token FROM ingestion.companies WHERE id = $1 FOR UPDATE`, id).
+		Scan(&c.ID, &c.Name, &c.ATS, &c.BoardToken); err != nil {
+		return 0, err
+	}
+	existing, err := loadExisting(ctx, tx, `company_id = $1 AND status = 'OPEN'`, id)
+	if err != nil {
+		return 0, err
+	}
+	stats, err := applyPlan(ctx, tx, c, diff.Plan{Close: existing}, time.Now().UTC())
+	if err != nil {
+		return 0, err
+	}
+	if reason != nil {
+		if _, err := tx.Exec(ctx, `UPDATE ingestion.companies SET active = false, last_error = $2 WHERE id = $1`,
+			id, *reason); err != nil {
+			return 0, err
+		}
+	}
+	return stats.Closed, tx.Commit(ctx)
 }
 
 // RecordFailure stores a failed sync attempt and pushes the next attempt out.

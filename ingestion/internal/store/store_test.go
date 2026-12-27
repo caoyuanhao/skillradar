@@ -330,3 +330,107 @@ func TestCompaniesScheduling(t *testing.T) {
 		t.Fatalf("deactivated company still due: %+v", due)
 	}
 }
+
+// closedJobs returns external_id -> (closed_at == last_seen_at) for closed jobs.
+func closedJobs(t *testing.T, s *Store, companyID int64) map[string]bool {
+	t.Helper()
+	rows, err := s.Pool().Query(context.Background(), `SELECT external_id, closed_at = last_seen_at
+		FROM ingestion.jobs WHERE company_id = $1 AND status = 'CLOSED'`, companyID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		var atLastSeen bool
+		if err := rows.Scan(&id, &atLastSeen); err != nil {
+			t.Fatal(err)
+		}
+		out[id] = atLastSeen
+	}
+	return out
+}
+
+func closedEvents(t *testing.T, s *Store) int {
+	t.Helper()
+	var n int
+	if err := s.Pool().QueryRow(context.Background(),
+		`SELECT count(*) FROM ingestion.outbox WHERE event_type = 'job.closed'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestClosedAtIsLastSeen(t *testing.T) {
+	s := testStore(t)
+	c := seedCompany(t, s)
+	sync(t, s, c, job("a", "A", "x"), job("b", "B", "y"))
+	for range 3 {
+		sync(t, s, c, job("a", "A", "x"))
+	}
+	if got := closedJobs(t, s, c.ID); len(got) != 1 || !got["b"] {
+		t.Fatalf("closed: %v", got)
+	}
+}
+
+func TestEmptyBoardClosesJobsOnceTheGuardExpires(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	c := seedCompany(t, s)
+	sync(t, s, c, job("a", "A", "x"), job("b", "B", "y"), job("c", "C", "z"))
+	// the board has been empty for over a week
+	if _, err := s.Pool().Exec(ctx, `UPDATE ingestion.jobs SET last_seen_at = now() - interval '8 days'`); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if st := sync(t, s, c); st.Anomaly != "" {
+			t.Fatalf("guard still holding: %+v", st)
+		}
+	}
+	if got := closedJobs(t, s, c.ID); len(got) != 3 || !got["a"] || !got["b"] || !got["c"] {
+		t.Fatalf("closed: %v", got)
+	}
+}
+
+func TestDeactivateClosesOpenJobs(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	c := seedCompany(t, s)
+	sync(t, s, c, job("a", "A", "x"), job("b", "B", "y"))
+	before := closedEvents(t, s)
+
+	if err := s.Deactivate(ctx, c.ID, "deactivated: board not found"); err != nil {
+		t.Fatal(err)
+	}
+	if got := closedJobs(t, s, c.ID); len(got) != 2 || !got["a"] || !got["b"] {
+		t.Fatalf("closed: %v", got)
+	}
+	if n := closedEvents(t, s) - before; n != 2 {
+		t.Errorf("job.closed events = %d", n)
+	}
+	var active bool
+	_ = s.Pool().QueryRow(ctx, `SELECT active FROM ingestion.companies WHERE id = $1`, c.ID).Scan(&active)
+	if active {
+		t.Error("company still active")
+	}
+}
+
+func TestCloseJobsOfInactive(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	c := seedCompany(t, s)
+	sync(t, s, c, job("a", "A", "x"), job("b", "B", "y"))
+	// deactivated by an older version that left its jobs open
+	if _, err := s.Pool().Exec(ctx, `UPDATE ingestion.companies SET active = false WHERE id = $1`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.CloseJobsOfInactive(ctx); err != nil || n != 2 {
+		t.Fatalf("closed %d, %v", n, err)
+	}
+	if n, err := s.CloseJobsOfInactive(ctx); err != nil || n != 0 {
+		t.Fatalf("second run closed %d, %v", n, err)
+	}
+	if got := closedJobs(t, s, c.ID); len(got) != 2 || !got["a"] {
+		t.Fatalf("closed: %v", got)
+	}
+}

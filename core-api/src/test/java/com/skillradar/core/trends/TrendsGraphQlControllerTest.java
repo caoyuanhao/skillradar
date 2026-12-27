@@ -6,10 +6,14 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,7 +30,7 @@ import com.skillradar.core.trends.TrendModels.SkillRanking;
 import com.skillradar.core.trends.TrendModels.SkillStat;
 
 @GraphQlTest(TrendsGraphQlController.class)
-@Import(AnalyticsErrorResolver.class)
+@Import({AnalyticsErrorResolver.class, GraphQlLimits.class})
 class TrendsGraphQlControllerTest {
 
     @Autowired
@@ -142,5 +146,38 @@ class TrendsGraphQlControllerTest {
         graphQl.document("{ companies(query: \"   \") { id } }")
                 .execute()
                 .path("companies").entityList(Object.class).hasSize(0);
+    }
+
+    private static String aliases(int n) {
+        return IntStream.range(0, n).mapToObj(i -> "a" + i + ": skill(id: \"s" + i + "\") { week }")
+                .collect(Collectors.joining(" ", "{ ", " }"));
+    }
+
+    @Test
+    void tenRootFieldsAreAllowed() {
+        given(trends.skill(any(), any(), any())).willReturn(Optional.empty());
+        graphQl.document(aliases(10)).execute().errors().verify().path("a9").valueIsNull();
+        verify(trends, times(10)).skill(any(), any(), any());
+    }
+
+    @Test
+    void moreRootFieldsAreRejectedBeforeAnyIsResolved() {
+        graphQl.document(aliases(11)).execute().errors()
+                .expect(e -> e.getMessage() != null && e.getMessage().contains("complexity")).verify();
+        verify(trends, never()).skill(any(), any(), any());
+    }
+
+    @Test
+    void introspectionStillWorks() {
+        // the query GraphiQL sends
+        graphQl.document(graphql.introspection.IntrospectionQuery.INTROSPECTION_QUERY)
+                .execute().errors().verify().path("__schema.types").entityList(Object.class).hasSizeGreaterThan(10);
+    }
+
+    @Test
+    void absurdlyDeepQueriesAreRejected() {
+        String deep = "{ __schema { types { " + "ofType { ".repeat(20) + "name" + " }".repeat(20) + " } } }";
+        graphQl.document(deep).execute().errors()
+                .expect(e -> e.getMessage() != null && e.getMessage().contains("depth")).verify();
     }
 }

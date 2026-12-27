@@ -150,6 +150,11 @@ class MockExamFlowTest extends IntegrationTest {
         MvcResult r = call(get("/api/v1/mock-exams/" + exam));
         assertThat((String) read(r, "$.status")).isEqualTo("finished");
         assertThat((String) read(r, "$.finishedAt")).isEqualTo(read(r, "$.endsAt"));
+        List<Map<String, Object>> history = read(call(get("/api/v1/mock-exams")), "$");
+        assertThat(history.getFirst()).containsEntry("status", "finished").containsEntry("questions", 1);
+        // reads derive the end; they do not write it
+        assertThat(jdbc.sql("SELECT finished_at IS NULL FROM practice.mock_exams WHERE id = ?").param(exam)
+                .query(Boolean.class).single()).isTrue();
         // a new one can start
         assertThat(start("{\"questions\":1,\"minutes\":15,\"focus\":[\"intervals\"]}").getResponse().getStatus())
                 .isEqualTo(201);

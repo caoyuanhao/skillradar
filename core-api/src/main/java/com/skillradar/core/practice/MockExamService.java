@@ -70,6 +70,14 @@ public class MockExamService {
         this.tx = tx;
     }
 
+    /**
+     * An exam ends when it is finished or its time is up. Reads derive that
+     * (no writes on GET); only {@link #start} stores it, before the
+     * one-open-exam-per-user index needs it.
+     */
+    private static final String FINISHED_AT =
+            "coalesce(e.finished_at, CASE WHEN e.ends_at <= now() THEN e.ends_at END)";
+
     /** Marks the user's exams whose time is up as finished, at their end time. */
     void finishExpired(long userId) {
         db.sql("""
@@ -155,18 +163,16 @@ public class MockExamService {
     }
 
     public Optional<Exam> active(long userId) {
-        finishExpired(userId);
-        return db.sql("SELECT id FROM practice.mock_exams WHERE user_id = ? AND finished_at IS NULL")
+        return db.sql("SELECT id FROM practice.mock_exams WHERE user_id = ? AND finished_at IS NULL AND ends_at > now()")
                 .param(userId).query(Long.class).optional()
                 .flatMap(id -> get(userId, id));
     }
 
     public Optional<Exam> get(long userId, long id) {
-        finishExpired(userId);
         record Row(long id, int minutes, List<String> focus, Instant startedAt, Instant endsAt, Instant finishedAt) {}
         Optional<Row> row = db.sql("""
-                        SELECT id, minutes, focus, started_at, ends_at, finished_at
-                        FROM practice.mock_exams WHERE id = ? AND user_id = ?""")
+                        SELECT e.id, e.minutes, e.focus, e.started_at, e.ends_at, %s
+                        FROM practice.mock_exams e WHERE e.id = ? AND e.user_id = ?""".formatted(FINISHED_AT))
                 .params(id, userId)
                 .query((rs, i) -> new Row(rs.getLong(1), rs.getInt(2), strings(rs.getArray(3)),
                         rs.getTimestamp(4).toInstant(), rs.getTimestamp(5).toInstant(),
@@ -229,15 +235,37 @@ public class MockExamService {
                 e.endsAt(), e.finishedAt(), remaining, problems, score, 100 * problems.size(), solved, topics));
     }
 
+    /** Newest first; one query (score as in {@link #get}: best submission's share of tests per problem). */
     public List<ExamSummary> list(long userId, int limit) {
-        finishExpired(userId);
-        List<Long> ids = db.sql("""
-                        SELECT id FROM practice.mock_exams WHERE user_id = ? ORDER BY started_at DESC, id DESC LIMIT ?""")
-                .params(userId, Math.clamp(limit, 1, 100)).query(Long.class).list();
-        return ids.stream().map(id -> get(userId, id).orElseThrow())
-                .map(x -> new ExamSummary(x.id(), x.status(), x.minutes(), x.startedAt(), x.finishedAt(),
-                        x.problems().size(), x.solved(), x.score(), x.maxScore()))
-                .toList();
+        return db.sql("""
+                        SELECT e.id, e.minutes, e.started_at, %s AS finished_at,
+                               count(ep.problem_id)::int AS questions,
+                               count(ac.x)::int AS solved,
+                               coalesce(sum(floor(100.0 * best.passed / best.total)), 0)::int AS score
+                        FROM practice.mock_exams e
+                        LEFT JOIN practice.mock_exam_problems ep ON ep.exam_id = e.id
+                        LEFT JOIN LATERAL (
+                            SELECT s.passed, s.total FROM practice.submissions s
+                            WHERE s.mock_exam_id = e.id AND s.problem_id = ep.problem_id AND s.status = 'done'
+                              AND s.total > 0
+                            ORDER BY s.passed::float / s.total DESC, s.created_at LIMIT 1) best ON true
+                        LEFT JOIN LATERAL (
+                            SELECT 1 AS x FROM practice.submissions s
+                            WHERE s.mock_exam_id = e.id AND s.problem_id = ep.problem_id AND s.verdict = 'AC'
+                            LIMIT 1) ac ON true
+                        WHERE e.user_id = ?
+                        GROUP BY e.id
+                        ORDER BY e.started_at DESC, e.id DESC
+                        LIMIT ?""".formatted(FINISHED_AT))
+                .params(userId, Math.clamp(limit, 1, 100))
+                .query((rs, i) -> {
+                    Timestamp finished = rs.getTimestamp(4);
+                    int questions = rs.getInt(5);
+                    return new ExamSummary(rs.getLong(1), finished == null ? "active" : "finished", rs.getInt(2),
+                            rs.getTimestamp(3).toInstant(), finished == null ? null : finished.toInstant(),
+                            questions, rs.getInt(6), rs.getInt(7), 100 * questions);
+                })
+                .list();
     }
 
     private Map<String, Double> ratings(long userId) {

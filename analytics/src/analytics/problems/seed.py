@@ -311,7 +311,8 @@ def upsert(conn: psycopg.Connection, p: Problem) -> str:
         conn.execute(
             """UPDATE practice.problems SET title = %(title)s, statement = %(statement)s,
                    difficulty = %(difficulty)s, tags = %(tags)s, time_limit_ms = %(tl)s,
-                   memory_limit_mb = %(ml)s, checker = %(checker)s::jsonb, status = %(status)s,
+                   memory_limit_mb = %(ml)s, checker = %(checker)s::jsonb,
+                   status = CASE WHEN status = 'retired' THEN status ELSE %(status)s END,
                    tests_hash = %(hash)s, updated_at = now()
                WHERE id = %(id)s""",
             params | {"id": pid},

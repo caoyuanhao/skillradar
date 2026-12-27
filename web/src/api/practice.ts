@@ -79,6 +79,8 @@ export interface ProblemDetail extends ProblemSummary {
   hiddenTests: number
   languages: { id: Language; name: string; timeLimit: string }[]
   recentSubmissions: Submission[]
+  /** Withdrawn from the bank: still readable, no longer submittable. */
+  retired: boolean
 }
 
 export interface ProblemFilters {

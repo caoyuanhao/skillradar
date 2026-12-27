@@ -32,7 +32,8 @@ public class ProblemService {
             long id, String slug, String title, String difficulty, List<String> tags, String origin,
             String externalUrl, String sourceLabel, boolean judgeable, String status, String statement,
             Integer timeLimitMs, Integer memoryLimitMb, String checker, List<Sample> samples, int hiddenTests,
-            List<Language> languages, List<SubmissionService.Summary> recentSubmissions) {}
+            List<Language> languages, List<SubmissionService.Summary> recentSubmissions,
+            /* withdrawn from the bank: readable (history links to it), not submittable */ boolean retired) {}
 
     public static final List<String> DIFFICULTIES = List.of("easy", "medium", "hard");
 
@@ -138,13 +139,14 @@ public class ProblemService {
     }
 
     public Optional<Detail> get(String slug, Long userId) {
-        record Row(Summary p, String statement, int timeLimitMs, int memoryLimitMb, String checker) {}
+        record Row(Summary p, String statement, int timeLimitMs, int memoryLimitMb, String checker, boolean retired) {}
         Optional<Row> row = db.sql("SELECT " + SUMMARY_COLUMNS + """
-                        , p.statement, p.time_limit_ms, p.memory_limit_mb, COALESCE(p.checker->>'mode', 'tokens') AS checker
-                        FROM practice.problems p WHERE p.slug = :slug AND p.status = 'published'""")
+                        , p.statement, p.time_limit_ms, p.memory_limit_mb, COALESCE(p.checker->>'mode', 'tokens') AS checker,
+                          p.status = 'retired' AS retired
+                        FROM practice.problems p WHERE p.slug = :slug AND p.status IN ('published', 'retired')""")
                 .param("slug", slug).param("user", userId == null ? -1L : userId)
                 .query((rs, i) -> new Row(summary(rs, i), rs.getString("statement"), rs.getInt("time_limit_ms"),
-                        rs.getInt("memory_limit_mb"), rs.getString("checker")))
+                        rs.getInt("memory_limit_mb"), rs.getString("checker"), rs.getBoolean("retired")))
                 .optional();
         return row.map(r -> {
             Summary p = r.p();
@@ -163,7 +165,7 @@ public class ProblemService {
             return new Detail(p.id(), p.slug(), p.title(), p.difficulty(), p.tags(), p.origin(), p.externalUrl(),
                     p.sourceLabel(), judged, p.status(), judged ? r.statement() : null,
                     judged ? r.timeLimitMs() : null, judged ? r.memoryLimitMb() : null, judged ? r.checker() : null,
-                    samples, hidden, judged ? languages(r.timeLimitMs()) : List.of(), recent);
+                    samples, hidden, judged ? languages(r.timeLimitMs()) : List.of(), recent, r.retired());
         });
     }
 }

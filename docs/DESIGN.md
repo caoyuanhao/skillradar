@@ -284,7 +284,7 @@ type Connector interface {
 - 安全测试（集成测试，CI 中运行）：网络/DNS、fork 与线程炸弹、忙循环/睡眠/阻塞超时、四种内存溢出、输出洪泛、文件系统写入与 noexec、权限（uid、capabilities、NoNewPrivs、seccomp）、环境变量泄露、残留进程。
 
 **实现情况（P5.2 提交队列）**：
-- `practice` schema 由 core-api 的 Flyway 管理（V6）：`problems`（限时、限内存、checker、origin、status）、`test_cases`（is_sample）、`submissions`（queued → running → done，attempts，results jsonb）。测试数据暂存数据库而非对象存储（题目规模小，事务内一并读取）；生成题（P6）测试数据量大时再改存 S3。
+- `practice` schema 由 core-api 的 Flyway 管理（V6）：`problems`（限时、限内存、checker、origin、status）、`test_cases`（is_sample）、`submissions`（queued → running → done，attempts，results jsonb）。测试数据暂存数据库而非对象存储（题目规模小，事务内一并读取）；生成题（P6）测试数据量大时再改存 S3。题目不删除、只下架（V12）：提交、复习进度、模拟考题目对题目的外键为 `ON DELETE RESTRICT`，用过的题删不掉；`status = 'retired'` 的题从题库、排程、组卷中消失（它们都只读 `published`），题目页仍可查看（显示已下架、不可提交），历史记录照常指向它；种子脚本重跑不会把下架题改回发布。测试用例仍随题目级联删除。
 - core-api `POST /api/v1/submissions`：校验题目已发布且有测试、语言、源码 ≤ 64 KB；每用户最多 3 个未完成、每分钟 10 次（Redis 固定窗口）；提交后经 Kafka `judge.requests` 通知（事务提交后发送）。
 - judge worker（消费组 `judge`）：条件 UPDATE 认领（重复消息无副作用）→ 读题目与用例 → 沙箱判题 → 写回结果（仅限认领它的 attempt）→ 发 `judge.results`。**数据库是事实来源**：清扫器每 30 s 补发排队超过 1 分钟的提交、回收 worker 失联的提交（判题期间每 10 s 写一次 `heartbeat_at`，1 分钟没有心跳即视为失联，崩溃后约 1–1.5 分钟恢复；单次判题上限仍是 10 分钟）；SE 最多重试 3 次；停机时进行中的提交有 20 s 收尾，之后归还且不计次数。
 - 隐藏用例只保存判定、时间、内存，不保存输出与 stderr（否则可借此泄露输入）。

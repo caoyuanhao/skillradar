@@ -49,6 +49,7 @@ const problem: ProblemDetail = {
     { id: 'python', name: 'Python 3.13', timeLimit: '5000 ms' },
   ],
   recentSubmissions: [],
+  retired: false,
 }
 
 const summary = (over: Partial<Submission> = {}): Submission => ({
@@ -153,6 +154,21 @@ describe('ProblemPage', () => {
     await renderPage()
     await screen.findByRole('heading', { name: /Matching Crate Pairs/ })
     expect(screen.getByText('AI-generated')).toBeTruthy()
+  })
+
+  it('shows a retired problem read-only, with past submissions', async () => {
+    server.handle = routes({
+      ...problem,
+      retired: true,
+      recentSubmissions: [
+        { id: 7, problemId: problem.id, language: 'cpp', status: 'done', verdict: 'AC', passed: 12, total: 12, createdAt: '2026-12-01T10:00:00Z' },
+      ],
+    } as ProblemDetail)
+    await renderPage()
+    expect(await screen.findByText(/This problem was retired/)).toBeTruthy()
+    expect(screen.getByText('#7')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
   })
 
   it('asks anonymous visitors to sign in instead of submitting', async () => {

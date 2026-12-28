@@ -4,6 +4,7 @@ package scheduler
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -200,14 +201,16 @@ func (s *Scheduler) syncAndSchedule(ctx context.Context, c store.Company, trigge
 		next := s.Policy.NextAfterFailure(now, c.Tier, c.ConsecutiveFailures+1)
 		s.Log.Warn("company sync failed", "company", c.Name, "err", err,
 			"failures", c.ConsecutiveFailures+1, "next", next.Format(time.RFC3339))
-		if recErr := s.Store.RecordFailure(bg, c.ID, trigger, started, now, err, next); recErr != nil {
+		streak, recErr := s.Store.RecordFailure(bg, c.ID, trigger, started, now, err, next)
+		if recErr != nil {
 			s.Log.Error("record failure", "company", c.Name, "err", recErr)
 		}
-		if ShouldDeactivate(err, c.ConsecutiveFailures+1) {
+		if ShouldDeactivate(err, streak, now) {
+			since := streak.Since.UTC().Format(time.RFC3339)
 			s.Log.Warn("deactivating company: board keeps returning not found", "company", c.Name,
-				"ats", c.ATS, "board", c.BoardToken, "failures", c.ConsecutiveFailures+1)
-			if dErr := s.Store.Deactivate(bg, c.ID, "deactivated: board not found "+
-				strconv.Itoa(c.ConsecutiveFailures+1)+" times in a row: "+err.Error()); dErr != nil {
+				"ats", c.ATS, "board", c.BoardToken, "times", streak.Count, "since", since)
+			if dErr := s.Store.Deactivate(bg, c.ID, fmt.Sprintf("deactivated: board not found %d times since %s: %v",
+				streak.Count, since, err)); dErr != nil {
 				s.Log.Error("deactivate", "company", c.Name, "err", dErr)
 			}
 		}

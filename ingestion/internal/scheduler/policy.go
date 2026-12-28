@@ -6,16 +6,26 @@ import (
 	"time"
 
 	"skillradar/ingestion/internal/connector"
+	"skillradar/ingestion/internal/store"
 )
 
-// DeactivateAfterNotFound: a board that answers 404 this many syncs in a row
-// is considered gone (company left the ATS or renamed its board).
-const DeactivateAfterNotFound = 5
+// A board is considered gone (the company left the ATS or renamed its board)
+// once it has answered 404 at least DeactivateAfterNotFound times over at
+// least NotFoundFor, without one successful sync in between. The count alone
+// is not enough: retries start 5 minutes apart, so five of them fit into 75
+// minutes, and boards do come back after such a gap. Waiting costs little,
+// because jobs are closed as of when they were last listed; a week is also
+// how long the empty-board guard waits (diff.Options.GuardExpiry).
+const (
+	DeactivateAfterNotFound = 5
+	NotFoundFor             = 7 * 24 * time.Hour
+)
 
 // ShouldDeactivate only reacts to "not found"; network errors, 5xx and
 // timeouts never deactivate a company, however often they repeat.
-func ShouldDeactivate(err error, consecutiveFailures int) bool {
-	return errors.Is(err, connector.ErrNotFound) && consecutiveFailures >= DeactivateAfterNotFound
+func ShouldDeactivate(err error, streak store.NotFoundStreak, now time.Time) bool {
+	return errors.Is(err, connector.ErrNotFound) &&
+		streak.Count >= DeactivateAfterNotFound && now.Sub(streak.Since) >= NotFoundFor
 }
 
 // Policy decides when a company is synced next. Pure functions; no I/O.

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"skillradar/ingestion/internal/connector"
+	"skillradar/ingestion/internal/store"
 )
 
 func fixedPolicy() Policy {
@@ -77,17 +78,34 @@ func TestBackoff(t *testing.T) {
 
 func TestShouldDeactivate(t *testing.T) {
 	notFound := fmt.Errorf("list lever/x: %w", connector.ErrNotFound)
-	if ShouldDeactivate(notFound, DeactivateAfterNotFound-1) {
-		t.Error("deactivated too early")
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	const day = 24 * time.Hour
+	for _, tc := range []struct {
+		name  string
+		err   error
+		count int
+		since time.Duration // how long ago the first 404 of the streak was
+		want  bool
+	}{
+		// The first retries come 5, 10, 20 and 40 minutes apart.
+		{"five 404s within 75 minutes", notFound, 5, 75 * time.Minute, false},
+		{"many 404s, a minute short of a week", notFound, 14, NotFoundFor - time.Minute, false},
+		{"404s for a week", notFound, 14, NotFoundFor, true},
+		// The collector was off in between: two answers are no pattern.
+		{"over a week apart but only two", notFound, 2, 8 * day, false},
+		{"one 404 short", notFound, DeactivateAfterNotFound - 1, NotFoundFor, false},
+		{"just enough of both", notFound, DeactivateAfterNotFound, NotFoundFor, true},
+		{"now a network error", errors.New("connection reset"), 14, 30 * day, false},
+		{"now a 5xx", &connector.StatusError{Code: 503}, 14, 30 * day, false},
+	} {
+		streak := store.NotFoundStreak{Count: tc.count, Since: now.Add(-tc.since)}
+		if got := ShouldDeactivate(tc.err, streak, now); got != tc.want {
+			t.Errorf("%s: got %v", tc.name, got)
+		}
 	}
-	if !ShouldDeactivate(notFound, DeactivateAfterNotFound) {
-		t.Error("not deactivated after repeated 404s")
-	}
-	if ShouldDeactivate(errors.New("connection reset"), 100) {
-		t.Error("network errors must never deactivate")
-	}
-	if ShouldDeactivate(&connector.StatusError{Code: 503}, 100) {
-		t.Error("5xx must never deactivate")
+	// Recording the failure went wrong, so the streak is unknown (zero).
+	if ShouldDeactivate(notFound, store.NotFoundStreak{}, now) {
+		t.Error("deactivated without knowing the streak")
 	}
 }
 

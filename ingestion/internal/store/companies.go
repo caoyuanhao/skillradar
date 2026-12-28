@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"skillradar/ingestion/internal/connector"
 	"skillradar/ingestion/internal/diff"
 )
 
@@ -123,11 +124,11 @@ func (s *Store) ScheduleNext(ctx context.Context, id int64, next time.Time, tier
 	return err
 }
 
-// Deactivate stops scheduling a company (e.g. its board no longer exists).
-// Its jobs are kept; re-enable with UPDATE ... SET active = true.
 // Deactivate stops syncing a company whose board is gone and closes its open
 // jobs (with job.closed events): nothing would ever close them otherwise,
-// and trends would count them as open forever.
+// and trends would count them as open forever. Should the board come back,
+// UPDATE ... SET active = true, next_sync_at = now(): the next sync reopens
+// the jobs it still lists.
 func (s *Store) Deactivate(ctx context.Context, id int64, reason string) error {
 	_, err := s.closeAllOpen(ctx, id, &reason)
 	return err
@@ -188,26 +189,46 @@ func (s *Store) closeAllOpen(ctx context.Context, id int64, reason *string) (int
 	return stats.Closed, tx.Commit(ctx)
 }
 
+// NotFoundStreak is the 404s a board has answered since its last successful
+// sync. Other failures (timeouts, 5xx) neither count nor end it: they say
+// nothing about whether the board exists.
+type NotFoundStreak struct {
+	Count int
+	Since time.Time // the first of them; zero when Count is 0
+}
+
 // RecordFailure stores a failed sync attempt and pushes the next attempt out.
-func (s *Store) RecordFailure(ctx context.Context, id int64, trigger string, started, now time.Time, syncErr error, next time.Time) error {
+// It returns the board's 404 streak, this attempt included.
+func (s *Store) RecordFailure(ctx context.Context, id int64, trigger string, started, now time.Time, syncErr error, next time.Time) (NotFoundStreak, error) {
+	var streak NotFoundStreak
 	msg := syncErr.Error()
 	if len(msg) > 1000 {
 		msg = msg[:1000]
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return streak, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
-	if _, err := tx.Exec(ctx, `UPDATE ingestion.companies SET last_synced_at = $2,
-		consecutive_failures = consecutive_failures + 1, last_error = $3, next_sync_at = $4 WHERE id = $1`,
-		id, now, msg, next); err != nil {
-		return err
+	var since *time.Time
+	if err := tx.QueryRow(ctx, `UPDATE ingestion.companies SET last_synced_at = $2,
+		consecutive_failures = consecutive_failures + 1, last_error = $3, next_sync_at = $4,
+		not_found_count = not_found_count + CASE WHEN $5 THEN 1 ELSE 0 END,
+		not_found_since = CASE WHEN $5 THEN COALESCE(not_found_since, $2) ELSE not_found_since END
+		WHERE id = $1 RETURNING not_found_count, not_found_since`,
+		id, now, msg, next, errors.Is(syncErr, connector.ErrNotFound)).Scan(&streak.Count, &since); err != nil {
+		return NotFoundStreak{}, err
+	}
+	if since != nil {
+		streak.Since = *since
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO ingestion.sync_runs
 		(company_id, trigger, status, started_at, finished_at, detail) VALUES ($1, $2, 'error', $3, $4, $5)`,
 		id, trigger, started, now, msg); err != nil {
-		return err
+		return NotFoundStreak{}, err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return NotFoundStreak{}, err
+	}
+	return streak, nil
 }

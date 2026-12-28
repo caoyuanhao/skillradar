@@ -8,6 +8,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -304,7 +305,7 @@ func TestCompaniesScheduling(t *testing.T) {
 	if err := s.ScheduleNext(ctx, due[0].ID, now.Add(time.Hour), "cold"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordFailure(ctx, due[1].ID, "test", now, now, errors.New("HTTP 500"), now.Add(time.Hour)); err != nil {
+	if _, err := s.RecordFailure(ctx, due[1].ID, "test", now, now, errors.New("HTTP 500"), now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if due, _ = s.DueCompanies(ctx, now, 10); len(due) != 0 {
@@ -329,6 +330,36 @@ func TestCompaniesScheduling(t *testing.T) {
 	if due, _ = s.DueCompanies(ctx, now.Add(48*time.Hour), 10); len(due) != 1 || due[0].Name != "A renamed" {
 		t.Fatalf("deactivated company still due: %+v", due)
 	}
+}
+
+// Giving up on a board needs its 404s only: other failures neither count nor
+// end the streak, a successful sync does.
+func TestNotFoundStreak(t *testing.T) {
+	s := testStore(t)
+	c := seedCompany(t, s)
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	notFound := fmt.Errorf("list greenhouse/acme: %w", connector.ErrNotFound)
+	check := func(what string, hour int, failure error, wantCount, wantSinceHour int) {
+		t.Helper()
+		at := t0.Add(time.Duration(hour) * time.Hour)
+		got, err := s.RecordFailure(context.Background(), c.ID, "test", at, at, failure, at.Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var since time.Time
+		if wantCount > 0 {
+			since = t0.Add(time.Duration(wantSinceHour) * time.Hour)
+		}
+		if got.Count != wantCount || !got.Since.Equal(since) {
+			t.Errorf("%s: %+v, want %d since %v", what, got, wantCount, since)
+		}
+	}
+	check("a 5xx before any 404", 0, errors.New("HTTP 500"), 0, 0)
+	check("first 404", 1, notFound, 1, 1)
+	check("a timeout in between", 2, errors.New("timeout"), 1, 1)
+	check("second 404", 48, notFound, 2, 1)
+	sync(t, s, c, job("a", "SWE", "<p>Go</p>"))
+	check("404 after a successful sync", 72, notFound, 1, 72)
 }
 
 // closedJobs returns external_id -> (closed_at == last_seen_at) for closed jobs.

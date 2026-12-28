@@ -66,7 +66,7 @@ func (s *Store) ApplySync(ctx context.Context, c Company, trigger string, starte
 		status = "anomaly"
 	}
 	if _, err := tx.Exec(ctx, `UPDATE ingestion.companies SET last_synced_at = $2, last_success_at = $2,
-		consecutive_failures = 0, last_error = NULL,
+		consecutive_failures = 0, last_error = NULL, not_found_count = 0, not_found_since = NULL,
 		last_change_at = CASE WHEN $3 THEN $2 ELSE last_change_at END WHERE id = $1`,
 		c.ID, now, stats.Changed()); err != nil {
 		return stats, err

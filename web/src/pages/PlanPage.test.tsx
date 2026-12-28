@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -90,7 +90,8 @@ beforeEach(() => {
     reviews: 1,
     unplacedReviews: 2,
     candidatesLeft: 40,
-    uniformTopics: true,
+    uniformTopics: false,
+    oaBasis: [{ company: 'Acme', labelled: 12, reports: 1 }],
   } satisfies StudyPlan
 })
 
@@ -119,7 +120,9 @@ describe('PlanPage', () => {
     expect(screen.getByText('Acme OA')).toBeTruthy()
     expect(screen.getByText('Day by day until your last OA (Acme, Thu, Jan 7).')).toBeTruthy()
     expect(screen.getByText("2 reviews don't fit in your budget before the plan ends.")).toBeTruthy()
-    expect(screen.getByText(/Every topic counts the same/)).toBeTruthy()
+    expect(screen.queryByText(/Every topic counts the same/)).toBeNull()
+    const basis = screen.getByText(/12 reported questions, blended with all OAs/)
+    expect(within(basis).getByRole('link').getAttribute('href')).toBe('/me/oa?company=Acme')
   })
 
   it('links external problems out and marks them done', async () => {
@@ -139,6 +142,12 @@ describe('PlanPage', () => {
         expect.objectContaining({ path: '/api/v1/me/study-settings', method: 'PUT', body: '{"dailyMinutes":90}' }),
       ),
     )
+  })
+
+  it('says so when no OA profiles are loaded', async () => {
+    state.plan = { ...(state.plan as StudyPlan), uniformTopics: true, oaBasis: [] }
+    await renderPage()
+    expect(await screen.findByText(/Every topic counts the same/)).toBeTruthy()
   })
 
   it('without deadlines plans the next week', async () => {

@@ -240,6 +240,16 @@ type Connector interface {
 - 来源：官方资料、平台公开格式、用户上报（只报标签：题型、难度、时长，不报题面）。
 - 用户上报可信度：去重、异常值检测、样本量显示；样本不足时用同类公司先验平滑（贝叶斯平均）。
 
+**实现情况（P7.2 OA 画像）**：
+- 来源：TrueInterview 公开索引（GitHub 仓库，表格 CC BY 4.0，需署名）+ 用户上报。平台官方格式未收录：CodeSignal 官方页面无法访问，未核实的数字不写入，平台 / 时长 / 题量只来自上报。
+- `analytics.oa.index build` 只统计“该公司轮次含 OA”的题，产出每公司计数 `data/oa/index.json`（259 家公司、2,501 条，其中 848 条有题型标签），不含标题、链接、题面；`load` 写入 `practice.oa_index` / `oa_index_companies`（V13）。公司名用 SQL 函数 `practice.company_key` 归一，加载端与 core-api 共用一个定义；不关联 `ingestion.companies`，因为索引里很多公司（Google、Amazon 等）不在抓取范围。
+- 平滑：`share(t) = (n_t + K·prior_t) / (n + K)`，prior 为全部 OA 的题型分布。K 由 10 折交叉验证（按题目分折，标准误按公司聚类）选出，留出 log loss：各题型等权 5.24，全体 OA 分布 4.48，K=10 / 20 / 40 / 80 / 160 为 4.46 / 4.42 / 4.42 / 4.43 / 4.45，取 40（比全体分布低 0.060，标准误 0.017）。混入该公司电话面 / 现场面的题没有改善，不用。
+- “同类公司先验”改为“全体 OA 先验”：没有可靠的公司类别标签；公司间差异本身不大。
+- 索引没有的细分题型（BFS、DFS、并查集、最短路、前缀和、单调栈）按父题型的固定比例折算，比例来自索引的自由标签；design 用面向对象设计题的占比。
+- 上报（`practice.oa_reports`）：月份、平台、时长、每题的题型与难度，全部是闭合选项，没有可填题面的字段，所以不需要文本过滤。公司名是唯一自由文本，只回显给本人。每人每公司每月一条；一人对一家公司最多按 4 题计；时长与题量取中位数。未做岗位类型维度（数据里标注太少）。
+- 使用：权重缩放到均值 1（否则没有画像的公司会压过有画像的）。排程按截止日公司的画像加权，并返回依据的样本量；模拟考可选公司。没有数据的公司用全体 OA 分布，页面明确说明；没有加载索引时退回等权。
+- 接口：`GET /api/v1/oa/companies?q=`、`GET /api/v1/oa/profile?company=`、`GET/POST /api/v1/me/oa-reports`、`DELETE /api/v1/me/oa-reports/{id}`。上报随账号导出、级联删除。前端 `/me/oa`。
+
 **6b. 题库**
 - 自建/生成题：完整存储（题面、标准解、暴力解、数据生成器、测试用例）。
 - 外部题：只存 LeetCode 题号、标题、标签、难度、链接，不存题面。
@@ -345,7 +355,7 @@ type Connector interface {
 - 每天：① 先排到期复习（最早到期的优先，每次 15 分钟；放不下的顺延，计划末仍放不下的计数提示）；② 剩余时间按得分贪心选新题，直到放不下（用时估计 easy 20 / medium 35 / hard 50 分钟）。
 - 得分：题型优先级 `Σ_截止日 w × freq(题型 | 公司) × (1 − mastery) × 0.7^已排该题型题数`，w = 1/(1 + 剩余天数/7)，截止日当天起该截止日不再计入；无截止日时用一个 w = 1 的通用目标。题目得分 = Σ 标签权重（第一个 1，其余 0.5）× 题型优先级 × fit × 外链题 0.8。fit = 0.5 + 0.5·exp(−((E − 0.6)/0.25)²)，E 为预测通过率，偏好“有难度但做得出”的题；下限 0.5 使它主要在同题型内挑题（最多差 2 倍），不会压过“补弱项”（测试中发现：没有下限时，弱项只有一道 E = 0.12 的题，会输给强项里 E = 0.76 的题；下限 0.3 时，rating 1000 的弱项仍会输给 1500 的强项）。外链题打 0.8 折，因为做了也不更新掌握度。
 - 排入的新题假定会做出，按 SM-2 在 +1 天和 +7 天排复习（外链题不排）。
-- freq(题型 | 公司) 来自 P7.2 公司 OA 画像；画像尚无数据来源，目前所有题型等权（`uniformTopics: true`，页面会说明）。接口已留好：`Input.topicWeights` 为公司 → 题型权重的函数，单元测试覆盖了有画像时只排画像内题型。
+- freq(题型 | 公司) 来自 P7.2 公司 OA 画像；没有加载索引时所有题型等权（`uniformTopics: true`，页面会说明）。`Input.topicWeights` 为公司 → 题型权重的函数，单元测试覆盖了有画像时只排画像内题型。
 - 外链题本站无法判题，新增“标记完成”：`PUT/DELETE /api/v1/me/problems/{slug}/done`，只对 `origin = external` 有效（站内题返回 400），写入 `problem_progress`（`self_reported = true`，有 solved_at、无复习、不改 rating）；题单状态显示为已做出，计划不再推荐。
 - 接口：`GET /api/v1/me/study-plan?days=`、`GET/PUT /api/v1/me/study-settings`。日期均为 UTC 日（与掌握度一致；美西晚间截止的 OA 会算到 UTC 次日，误差一天，暂接受）。
 - 前端 `/me/plan`：按天列出复习与新题（每题说明所属题型掌握度、预测通过率、对应哪些公司）、截止日标记、每日预算选择、外链题“Mark done”。判题结果推送时自动刷新。
@@ -355,7 +365,7 @@ type Connector interface {
 **6g. 模拟考**：按公司画像组卷（生成题 + 题库），限时、禁看提示，结束后出报告并更新掌握度。
 
 **实现情况（P7.4 模拟考）**：
-- 组卷（纯函数 `MockExamComposer`）：候选为未做出、可判题（有测试）的已发布题；得分与排程相同（弱项、E≈0.6、题型分散，复用 `StudyPlanner.score`），做过或在以前考试中出现过的题打五折，使每次考试尽量是新题；选出后按题目 rating 从易到难排列。可指定题型（`focus`），否则按全部题型的弱项。公司画像（P7.2）未就绪，暂不按公司组卷。
+- 组卷（纯函数 `MockExamComposer`）：候选为未做出、可判题（有测试）的已发布题；得分与排程相同（弱项、E≈0.6、题型分散，复用 `StudyPlanner.score`），做过或在以前考试中出现过的题打五折，使每次考试尽量是新题；选出后按题目 rating 从易到难排列。可指定题型（`focus`），否则按全部题型的弱项。可指定公司，按其 OA 画像给题型加权（P7.2）。
 - 规模：1–4 题、15–240 分钟（默认 2 题 60 分钟）；同一用户同时只能有一场进行中（部分唯一索引兜底并发）；剩余可选题不足时返回 409 并说明。
 - 数据（V10）：`practice.mock_exams`（minutes、focus、started_at、ends_at、finished_at）、`mock_exam_problems`（顺序）；`practice.submissions.mock_exam_id`。提交时在同一条 INSERT 里判断：该题属于用户进行中且未到时的考试，就关联到这场考试；超时后的提交是普通提交。
 - 结束：主动交卷，或到时自动结束——不需要定时任务，任何读取时把 `ends_at` 已过的考试记为在 `ends_at` 结束。到时前已提交、交卷时仍在判的提交照样计分（报告每次由提交现算）。
@@ -364,7 +374,7 @@ type Connector interface {
 - 接口：`POST /api/v1/mock-exams`、`GET /mock-exams`（历史）、`GET /mock-exams/active`（无则 204）、`GET /mock-exams/{id}`、`POST /mock-exams/{id}/finish`。考试随账号导出、级联删除。
 - 前端 `/me/mock`：开考表单（题数、时长、题型）与历史成绩；进行中显示倒计时（按服务器返回的剩余秒数计时，不依赖本地时钟；归零即刷新）、每题状态、二次确认交卷；`/me/mock/{id}` 报告。做题页若属于进行中的考试，顶部显示倒计时横幅；外链题页增加 “Mark done”。
 - 测试：组卷单元测试 5 个；集成测试 4 个（完整考试与部分分、考试外提交与交卷后提交不计入、同时只能一场、超时自动结束且可再开、参数校验与题量不足、已做出的题不入卷、隐私与导出）。本地端到端（真实判题）：两道 easy，标准解 15/15 得 100、错误解 0/7 得 0，报告 100/200。
-- 未做：按公司画像组卷（等 P7.2）、考试中禁止查看本人历史提交、更细的报告（逐用例错误类型统计）。
+- 未做：考试中禁止查看本人历史提交、更细的报告（逐用例错误类型统计）。
 
 ### ⑦ 面试情报与模拟面试
 
@@ -464,9 +474,12 @@ rated_submissions(submission_id, kind, rated_at)                            -- �
 study_settings(user_id, daily_minutes)                                      -- ✅ P7.3（计划本身不入库，读取时现算）
 mock_exams(id, user_id, minutes, focus, started_at, ends_at, finished_at)    -- ✅ P7.4
 mock_exam_problems(exam_id, position, problem_id); submissions.mock_exam_id -- ✅ P7.4
-oa_profiles(id, company_id, role_category, platform, num_questions, duration_min,
-            tag_distribution jsonb, difficulty_distribution jsonb, sample_size, sources jsonb)
-oa_reports(id, user_id, company_id, role_category, payload jsonb, created_at)  -- 仅标签
+oa_index(source, license, as_of, prior_strength, design_share, prior, children)  -- ✅ P7.2 单行；画像读取时现算，不入库
+oa_index_companies(company_key, name, questions, coding, labelled, design, topics,
+                   difficulty, formats, last_reported)                       -- ✅ 只有计数
+oa_reports(id, user_id, company, company_key, taken_on, platform, minutes,
+           questions jsonb, created_at)                                      -- ✅ 仅标签
+mock_exams.company                                                          -- ✅ 按公司组卷
 
 -- schema: interview
 interview_profiles(id, company_id, role_category, rounds jsonb, dimensions jsonb,
@@ -592,7 +605,7 @@ skillradar/
 | **P4 个人层** ✅ | 认证、简历解析、优先级、关注列表、投递看板、SSE 通知、JD diff | 走通“上传简历 → 优先级 → JD 变更通知”（已完成：JWT + 轮换 refresh token、简历经同一技能引擎抽取、带解释的学习优先级、关注列表、投递看板与 JD 快照、Kafka → Redis pub/sub → SSE 实时通知、JD 技能/文本 diff、数据导出与账号删除；core-api 49 个集成测试（Testcontainers），端到端经 nginx 验证；OAuth、邮件通知、匹配推荐推迟） |
 | **P5 判题** ✅ | 沙箱、多语言、worker pool、提交与结果推送、题库（外部引用 + 手动题） | 安全测试通过（网络/fork 炸弹/超时/超内存）（P5.1 已完成：一次性容器沙箱、C++/Java/Python、并发上限、同步 `/v1/run`，安全测试全部通过；P5.2 已完成：提交表、Kafka 队列与 worker、清扫恢复、重试；P5.3 已完成：12 道自建题（双参考解沙箱对拍）+ 48 道外部引用、题库接口；P5.4 已完成：判题结果经 Kafka → Redis → SSE 实时推送、题库与做题页，经 nginx 端到端验证） |
 | **P6 题目生成** ✅ | 生成流水线、对拍、性能校验、去重、指标 | 报告通过率与成本；人工抽检（已完成：流水线、沙箱、种子与前端标记；三轮试生成 16 个候选 $2.61，13 道经人工抽检发布，gen-v3 首次通过 70%、最终 100%，单题 $0.16） |
-| **P7 OA 备战** | OA 画像、用户上报、掌握度（Elo）、SM-2、排程、模拟考 | 给定截止日期生成并动态调整计划 |
+| **P7 OA 备战** ✅ | OA 画像、用户上报、掌握度（Elo）、SM-2、排程、模拟考 | 给定截止日期生成并动态调整计划 |
 | **P8 模拟面试（文字）** | 面试画像、状态机面试官、Coding / BQ / 简历深挖、评分 Agent、校准、故事库 | 报告评分一致性与人工相关性 |
 | **P9 准备度面板 + AI 接口** | 面板、Agent、MCP Server、周报 | Claude 中通过 MCP 查询成功 |
 | **P10 语音 + 系统设计** | 流式 ASR / TTS、VAD、打断、白板系统设计面试 | 端到端延迟 < 1.5 s |

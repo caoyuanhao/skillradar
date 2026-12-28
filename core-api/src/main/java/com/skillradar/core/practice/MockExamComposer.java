@@ -15,7 +15,8 @@ import com.skillradar.core.practice.StudyPlanner.Candidate;
  * and scored the same way: weak topics first, problems near a 60% predicted
  * chance preferred, and each pick lowering the score of its topics so an exam
  * spans several. Without a focus every topic counts; with one, only problems
- * tagged with a focus topic qualify. Problems tried before, or already seen in
+ * tagged with a focus topic qualify. For a company, topics also count by how
+ * often its OAs ask them. Problems tried before, or already seen in
  * an earlier exam, count half, so a new exam is mostly new problems. The
  * picks are ordered easy to hard, as exams usually are.
  */
@@ -30,10 +31,16 @@ public final class MockExamComposer {
     /** seen: ids tried before or used in an earlier exam. Judgeable candidates only. */
     public static List<Candidate> compose(int questions, List<Candidate> candidates, Map<String, Double> ratings,
             Set<String> focus, Set<Long> seen) {
+        return compose(questions, candidates, ratings, focus, seen, Map.of());
+    }
+
+    /** weights: how much each topic counts, from a company's OA profile; empty means all the same. */
+    public static List<Candidate> compose(int questions, List<Candidate> candidates, Map<String, Double> ratings,
+            Set<String> focus, Set<Long> seen, Map<String, Double> weights) {
         Map<String, Double> priority = new HashMap<>();
         for (String t : ratings.keySet()) {
             if (focus.isEmpty() || focus.contains(t)) {
-                priority.put(t, 1.0);
+                priority.put(t, weights.isEmpty() ? 1.0 : weights.getOrDefault(t, 0.0));
             }
         }
         List<Candidate> pool = candidates.stream()

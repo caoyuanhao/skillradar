@@ -310,8 +310,10 @@ export interface StudyPlan {
   reviews: number
   unplacedReviews: number
   candidatesLeft: number
-  /** True until company OA profiles weigh topics differently. */
+  /** True when no deadline's company has an OA profile to weigh topics by. */
   uniformTopics: boolean
+  /** Per deadline company: coding questions with topics and user reports behind its weights. */
+  oaBasis: { company: string; labelled: number; reports: number }[]
 }
 
 export function useStudyPlan(days = 7) {
@@ -379,6 +381,7 @@ export interface Exam {
   status: 'active' | 'finished'
   minutes: number
   focus: string[]
+  company: string | null
   startedAt: string
   endsAt: string
   finishedAt: string | null
@@ -394,6 +397,7 @@ export interface ExamSummary {
   id: number
   status: 'active' | 'finished'
   minutes: number
+  company: string | null
   startedAt: string
   finishedAt: string | null
   questions: number
@@ -422,7 +426,7 @@ export function useExams() {
 export function useStartExam() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (b: { questions: number; minutes: number; focus: string[] }) =>
+    mutationFn: (b: { questions: number; minutes: number; focus: string[]; company?: string }) =>
       apiJson<Exam>('/api/v1/mock-exams', jsonBody('POST', b)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['me', 'exam'] }),
   })

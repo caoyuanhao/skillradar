@@ -22,6 +22,7 @@ const ProblemsPage = lazy(() => import('./pages/ProblemsPage'))
 const ProblemPage = lazy(() => import('./pages/ProblemPage'))
 const ProgressPage = lazy(() => import('./pages/ProgressPage'))
 const PlanPage = lazy(() => import('./pages/PlanPage'))
+const OaPage = lazy(() => import('./pages/OaPage'))
 const MockExamsPage = lazy(() => import('./pages/MockExamPage'))
 const MockExamReportPage = lazy(() => import('./pages/MockExamPage').then((m) => ({ default: m.MockExamReportPage })))
 
@@ -42,6 +43,7 @@ const MINE = [
   ['/me/priorities', 'Learn next'],
   ['/me/progress', 'Progress'],
   ['/me/plan', 'Study plan'],
+  ['/me/oa', 'OA profiles'],
   ['/me/mock', 'Mock exams'],
   ['/board', 'Applications'],
   ['/watchlist', 'Watchlist'],
@@ -103,6 +105,7 @@ export default function App() {
                 <Route path="/me/priorities" element={mine(<PrioritiesPage />)} />
                 <Route path="/me/progress" element={mine(<ProgressPage />)} />
                 <Route path="/me/plan" element={mine(<PlanPage />)} />
+                <Route path="/me/oa" element={mine(<OaPage />)} />
                 <Route path="/me/mock" element={mine(<MockExamsPage />)} />
                 <Route path="/me/mock/:id" element={mine(<MockExamReportPage />)} />
                 <Route path="/board" element={mine(<BoardPage />)} />

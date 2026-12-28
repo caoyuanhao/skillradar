@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { useOaProfile } from '../api/oa'
 import {
   type Exam,
   type ExamProblem,
@@ -11,6 +12,7 @@ import {
   useStartExam,
 } from '../api/practice'
 import { Card, ErrorBox, Loading } from '../components/common'
+import { CompanyInput } from '../components/CompanyInput'
 import { ExamClock } from '../components/ExamClock'
 import { clock, pct } from '../lib/format'
 import { DifficultyBadge } from './ProblemsPage'
@@ -43,6 +45,7 @@ function ActiveExam({ exam, fetchedAt }: { exam: Exam; fetchedAt: number }) {
             Mock exam · <ExamClock exam={exam} fetchedAt={fetchedAt} /> left
           </h1>
           <p className="muted">
+            {exam.company && `Topics for ${exam.company}. `}
             {exam.problems.length} problems, easiest first. Each scores by the share of tests your best submission
             passes. Submissions made before time is up count.
           </p>
@@ -98,6 +101,7 @@ function Report({ exam }: { exam: Exam }) {
           </p>
           <h1>Mock exam report</h1>
           <p className="muted">
+            {exam.company && `${exam.company} · `}
             {when(exam.startedAt)} · {clock(used)} of {exam.minutes} min used
           </p>
         </div>
@@ -174,6 +178,11 @@ function StartForm() {
   const [questions, setQuestions] = useState(2)
   const [minutes, setMinutes] = useState(60)
   const [focus, setFocus] = useState('')
+  const [params] = useSearchParams()
+  const [company, setCompany] = useState(params.get('company') ?? '')
+  const [checked, setChecked] = useState(company) // looked up once typing pauses at a blur or Enter
+  const profile = useOaProfile(checked).data
+  const real = checked.trim() !== '' && profile && (profile.questions != null || profile.minutes != null)
   return (
     <Card title="New mock exam">
       <div className="filters">
@@ -208,16 +217,26 @@ function StartForm() {
             ))}
           </select>
         </label>
+        <div onBlur={() => setChecked(company)}>
+          <CompanyInput label="For a company (optional)" value={company} onChange={setCompany} placeholder="e.g. Stripe" />
+        </div>
       </div>
+      {real && (
+        <p className="small notice">
+          Reported {profile.company} OAs: {profile.questions != null && `${profile.questions} problems`}
+          {profile.questions != null && profile.minutes != null && ', '}
+          {profile.minutes != null && `${profile.minutes} min`} (median of {profile.reports}).
+        </p>
+      )}
       <p className="small muted">
         Unsolved problems you haven't seen, picked for your weakest topics (or the one you choose) and ordered easy to
-        hard. The clock starts when you press Start.
+        hard. With a company, topics its <Link to="/me/oa">OAs ask more often</Link> count more. The clock starts when you press Start.
       </p>
       <button
         type="button"
         className="primary"
         disabled={start.isPending}
-        onClick={() => start.mutate({ questions, minutes, focus: focus ? [focus] : [] })}
+        onClick={() => start.mutate({ questions, minutes, focus: focus ? [focus] : [], ...(company.trim() && { company: company.trim() }) })}
       >
         Start
       </button>
@@ -245,7 +264,7 @@ function History() {
             <tr key={e.id}>
               <td>
                 <Link to={`/me/mock/${e.id}`}>{when(e.startedAt)}</Link>{' '}
-                <span className="small muted">· {e.minutes} min</span>
+                <span className="small muted">· {e.minutes} min{e.company && ` · ${e.company}`}</span>
               </td>
               <td className="num">
                 {e.solved} / {e.questions}

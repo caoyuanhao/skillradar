@@ -20,8 +20,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.skillradar.core.practice.StudyPlanService.PlanView;
 import com.skillradar.core.practice.StudyPlanService.Settings;
-import com.skillradar.core.practice.StudyPlanner.Plan;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -57,7 +57,7 @@ public class StudyPlanController {
      * (at most 28 days), or for {@code days} days when there is none.
      */
     @GetMapping("/study-plan")
-    public Plan plan(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "7") int days) {
+    public PlanView plan(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "7") int days) {
         return plans.plan(uid(jwt), LocalDate.now(clock), days);
     }
 

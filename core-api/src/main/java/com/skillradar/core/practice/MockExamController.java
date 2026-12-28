@@ -25,8 +25,8 @@ import com.skillradar.core.practice.MockExamService.ExamSummary;
 @RequestMapping("/api/v1/mock-exams")
 public class MockExamController {
 
-    /** focus: topic slugs; empty or missing means the weakest topics. */
-    public record StartBody(Integer questions, Integer minutes, List<String> focus) {}
+    /** focus: topic slugs; empty or missing means the weakest topics. company: weigh topics by its OA profile. */
+    public record StartBody(Integer questions, Integer minutes, List<String> focus, String company) {}
 
     private final MockExamService exams;
 
@@ -42,7 +42,8 @@ public class MockExamController {
     public ResponseEntity<Exam> start(@AuthenticationPrincipal Jwt jwt, @RequestBody StartBody body) {
         Exam e = exams.start(uid(jwt), body.questions() == null ? 2 : body.questions(),
                 body.minutes() == null ? 60 : body.minutes(),
-                body.focus() == null ? new LinkedHashSet<>() : new LinkedHashSet<>(body.focus()));
+                body.focus() == null ? new LinkedHashSet<>() : new LinkedHashSet<>(body.focus()),
+                body.company());
         return ResponseEntity.status(HttpStatus.CREATED).body(e);
     }
 

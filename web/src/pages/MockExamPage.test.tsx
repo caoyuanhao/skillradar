@@ -31,6 +31,7 @@ const exam = (over: Partial<Exam>): Exam => ({
   status: 'active',
   minutes: 60,
   focus: [],
+  company: null,
   startedAt: '2027-01-04T10:00:00Z',
   endsAt: '2027-01-04T11:00:00Z',
   finishedAt: null,
@@ -64,6 +65,8 @@ vi.mock('../auth/session', async (orig) => ({
     if (path === '/api/v1/mock-exams/7/finish') return exam({ status: 'finished' })
     if (path === '/api/v1/mock-exams/7') return state.byId
     if (path === '/api/v1/problem-tags') return [{ slug: 'graphs', name: 'Graphs', problems: 3 }]
+    if (path.startsWith('/api/v1/oa/companies')) return [{ name: 'Acme', questions: 9, labelled: 3, lastReported: null }]
+    if (path === '/api/v1/oa/profile?company=Acme') return { company: 'Acme', reports: 2, questions: 4, minutes: 70 }
     throw new Error(`unexpected ${method} ${path}`)
   }),
 }))
@@ -104,7 +107,7 @@ describe('clock', () => {
 describe('MockExamsPage', () => {
   it('starts an exam with the chosen size, time and topic', async () => {
     state.list = [
-      { id: 3, status: 'finished', minutes: 45, startedAt: '2027-01-02T10:00:00Z', finishedAt: '2027-01-02T10:40:00Z', questions: 2, solved: 1, score: 150, maxScore: 200 } satisfies ExamSummary,
+      { id: 3, status: 'finished', minutes: 45, company: 'Hooli', startedAt: '2027-01-02T10:00:00Z', finishedAt: '2027-01-02T10:40:00Z', questions: 2, solved: 1, score: 150, maxScore: 200 } satisfies ExamSummary,
     ]
     await renderAt('/me/mock')
     expect(await screen.findByText('New mock exam')).toBeTruthy()
@@ -118,6 +121,19 @@ describe('MockExamsPage', () => {
         path: '/api/v1/mock-exams',
         method: 'POST',
         body: '{"questions":3,"minutes":90,"focus":["graphs"]}',
+      }),
+    )
+  })
+
+  it('composes for a company and shows its reported format', async () => {
+    await renderAt('/me/mock?company=Acme')
+    expect(await screen.findByText(/Reported Acme OAs: 4 problems, 70 min \(median of 2\)/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await waitFor(() =>
+      expect(state.calls).toContainEqual({
+        path: '/api/v1/mock-exams',
+        method: 'POST',
+        body: '{"questions":2,"minutes":60,"focus":[],"company":"Acme"}',
       }),
     )
   })

@@ -190,8 +190,23 @@ export default function PlanPage() {
               </ul>
               {p.uniformTopics && p.deadlines.length > 0 && (
                 <p className="small muted">
-                  Every topic counts the same for every company for now; per-company OA topic profiles come later.
+                  Every topic counts the same: no company OA profiles are loaded.
                 </p>
+              )}
+              {p.oaBasis.length > 0 && (
+                <>
+                  <p className="small muted">Topics are weighed by what each company's OAs tend to ask:</p>
+                  <ul className="notes">
+                    {p.oaBasis.map((b) => (
+                      <li key={b.company}>
+                        <Link to={`/me/oa?company=${encodeURIComponent(b.company)}`}>{b.company}</Link>:{' '}
+                        {b.labelled === 0
+                          ? 'no topics reported, so the mix over all OAs'
+                          : `${b.labelled} reported ${b.labelled === 1 ? 'question' : 'questions'}, blended with all OAs`}
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
             </Card>
           </aside>

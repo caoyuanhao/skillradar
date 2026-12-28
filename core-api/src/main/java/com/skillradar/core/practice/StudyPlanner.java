@@ -28,8 +28,9 @@ import java.util.function.Function;
  * <ul>
  *   <li>w = 1 / (1 + days left / 7): sooner deadlines count more; a deadline
  *       stops counting on its day. With no deadline ahead, one general goal with w = 1.</li>
- *   <li>freq(t | company): from company OA profiles once they exist (P7.2);
- *       until then every topic weighs the same.</li>
+ *   <li>freq(t | company): the company's OA profile ({@link OaProfiles}), scaled
+ *       to average 1 so that companies with and without one count alike;
+ *       without a profile every topic weighs the same.</li>
  *   <li>fit: how close the predicted chance of solving it, E, is to 0.6, the
  *       "hard but doable" zone: 0.5 + 0.5 × exp(−((E − 0.6) / 0.25)²). It mostly
  *       picks among problems of one topic; the floor keeps it from overruling

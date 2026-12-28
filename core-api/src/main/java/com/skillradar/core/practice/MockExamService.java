@@ -54,18 +54,21 @@ public class MockExamService {
     public record Topic(String tag, String name, double rating, double mastery) {}
 
     public record Exam(
-            long id, String status, int minutes, List<String> focus, Instant startedAt, Instant endsAt,
+            long id, String status, int minutes, List<String> focus, String company, Instant startedAt, Instant endsAt,
             Instant finishedAt, long remainingSeconds, List<ExamProblem> problems, int score, int maxScore,
             int solved, List<Topic> topics) {}
 
     public record ExamSummary(
-            long id, String status, int minutes, Instant startedAt, Instant finishedAt, int questions, int solved,
+            long id, String status, int minutes, String company, Instant startedAt, Instant finishedAt,
+            int questions, int solved,
             int score, int maxScore) {}
 
     private final JdbcClient db;
     private final TransactionTemplate tx;
+    private final OaProfileService profiles;
 
-    public MockExamService(JdbcClient db, TransactionTemplate tx) {
+    public MockExamService(JdbcClient db, TransactionTemplate tx, OaProfileService profiles) {
+        this.profiles = profiles;
         this.db = db;
         this.tx = tx;
     }
@@ -86,7 +89,12 @@ public class MockExamService {
                 .param(userId).update();
     }
 
-    public Exam start(long userId, int questions, int minutes, Set<String> focus) {
+    /** company: null or blank for none. */
+    public Exam start(long userId, int questions, int minutes, Set<String> focus, String company) {
+        String forCompany = company == null || company.isBlank() ? null : company.strip();
+        if (forCompany != null && forCompany.length() > OaProfileService.MAX_COMPANY) {
+            throw new IllegalArgumentException("company name is too long");
+        }
         if (questions < MockExamComposer.MIN_QUESTIONS || questions > MockExamComposer.MAX_QUESTIONS) {
             throw new IllegalArgumentException("questions must be between %d and %d"
                     .formatted(MockExamComposer.MIN_QUESTIONS, MockExamComposer.MAX_QUESTIONS));
@@ -103,14 +111,15 @@ public class MockExamService {
         finishExpired(userId);
         Long id;
         try {
-            id = tx.execute(s -> create(userId, questions, minutes, focus, ratings));
+            id = tx.execute(s -> create(userId, questions, minutes, focus, forCompany, ratings));
         } catch (DuplicateKeyException e) { // a concurrent start won the one-active-exam index
             throw new Conflict("finish your current mock exam first");
         }
         return get(userId, id).orElseThrow();
     }
 
-    private long create(long userId, int questions, int minutes, Set<String> focus, Map<String, Double> ratings) {
+    private long create(long userId, int questions, int minutes, Set<String> focus, String company,
+            Map<String, Double> ratings) {
         if (db.sql("SELECT 1 FROM practice.mock_exams WHERE user_id = ? AND finished_at IS NULL")
                 .param(userId).query().listOfRows().size() > 0) {
             throw new Conflict("finish your current mock exam first");
@@ -135,16 +144,18 @@ public class MockExamService {
                         SELECT ep.problem_id FROM practice.mock_exam_problems ep
                         JOIN practice.mock_exams e ON e.id = ep.exam_id WHERE e.user_id = ?""")
                 .params(userId, userId).query(Long.class).list());
-        List<Candidate> picks = MockExamComposer.compose(questions, candidates, ratings, focus, seen);
+        List<Candidate> picks = MockExamComposer.compose(questions, candidates, ratings, focus, seen,
+                company == null ? Map.of()
+                        : profiles.profile(company).map(OaProfileService.Profile::weights).orElse(Map.of()));
         if (picks.size() < questions) {
             throw new Conflict(picks.isEmpty()
                     ? "no unsolved problems left for these topics"
                     : "only %d unsolved problems left for these topics; ask for fewer questions".formatted(picks.size()));
         }
         long id = db.sql("""
-                        INSERT INTO practice.mock_exams (user_id, minutes, focus, ends_at)
-                        VALUES (?, ?, ?, now() + make_interval(mins => ?)) RETURNING id""")
-                .params(userId, minutes, focus.stream().sorted().toArray(String[]::new), minutes)
+                        INSERT INTO practice.mock_exams (user_id, minutes, focus, company, ends_at)
+                        VALUES (?, ?, ?, ?, now() + make_interval(mins => ?)) RETURNING id""")
+                .params(userId, minutes, focus.stream().sorted().toArray(String[]::new), company, minutes)
                 .query(Long.class).single();
         for (int i = 0; i < picks.size(); i++) {
             db.sql("INSERT INTO practice.mock_exam_problems (exam_id, position, problem_id) VALUES (?, ?, ?)")
@@ -169,14 +180,15 @@ public class MockExamService {
     }
 
     public Optional<Exam> get(long userId, long id) {
-        record Row(long id, int minutes, List<String> focus, Instant startedAt, Instant endsAt, Instant finishedAt) {}
+        record Row(long id, int minutes, List<String> focus, Instant startedAt, Instant endsAt, Instant finishedAt,
+                String company) {}
         Optional<Row> row = db.sql("""
-                        SELECT e.id, e.minutes, e.focus, e.started_at, e.ends_at, %s
+                        SELECT e.id, e.minutes, e.focus, e.started_at, e.ends_at, %s, e.company
                         FROM practice.mock_exams e WHERE e.id = ? AND e.user_id = ?""".formatted(FINISHED_AT))
                 .params(id, userId)
                 .query((rs, i) -> new Row(rs.getLong(1), rs.getInt(2), strings(rs.getArray(3)),
                         rs.getTimestamp(4).toInstant(), rs.getTimestamp(5).toInstant(),
-                        rs.getTimestamp(6) == null ? null : rs.getTimestamp(6).toInstant()))
+                        rs.getTimestamp(6) == null ? null : rs.getTimestamp(6).toInstant(), rs.getString(7)))
                 .optional();
         if (row.isEmpty()) {
             return Optional.empty();
@@ -231,8 +243,8 @@ public class MockExamService {
         long remaining = active ? Math.max(0, Duration.between(Instant.now(), e.endsAt()).toSeconds()) : 0;
         int score = problems.stream().mapToInt(ExamProblem::points).sum();
         int solved = (int) problems.stream().filter(ExamProblem::solved).count();
-        return Optional.of(new Exam(e.id(), active ? "active" : "finished", e.minutes(), e.focus(), e.startedAt(),
-                e.endsAt(), e.finishedAt(), remaining, problems, score, 100 * problems.size(), solved, topics));
+        return Optional.of(new Exam(e.id(), active ? "active" : "finished", e.minutes(), e.focus(), e.company(),
+                e.startedAt(), e.endsAt(), e.finishedAt(), remaining, problems, score, 100 * problems.size(), solved, topics));
     }
 
     /** Newest first; one query (score as in {@link #get}: best submission's share of tests per problem). */
@@ -241,7 +253,8 @@ public class MockExamService {
                         SELECT e.id, e.minutes, e.started_at, %s AS finished_at,
                                count(ep.problem_id)::int AS questions,
                                count(ac.x)::int AS solved,
-                               coalesce(sum(floor(100.0 * best.passed / best.total)), 0)::int AS score
+                               coalesce(sum(floor(100.0 * best.passed / best.total)), 0)::int AS score,
+                               e.company
                         FROM practice.mock_exams e
                         LEFT JOIN practice.mock_exam_problems ep ON ep.exam_id = e.id
                         LEFT JOIN LATERAL (
@@ -262,7 +275,7 @@ public class MockExamService {
                     Timestamp finished = rs.getTimestamp(4);
                     int questions = rs.getInt(5);
                     return new ExamSummary(rs.getLong(1), finished == null ? "active" : "finished", rs.getInt(2),
-                            rs.getTimestamp(3).toInstant(), finished == null ? null : finished.toInstant(),
+                            rs.getString(8), rs.getTimestamp(3).toInstant(), finished == null ? null : finished.toInstant(),
                             questions, rs.getInt(6), rs.getInt(7), 100 * questions);
                 })
                 .list();

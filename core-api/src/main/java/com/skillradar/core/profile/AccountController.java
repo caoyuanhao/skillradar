@@ -95,10 +95,12 @@ public class AccountController {
                 + " JOIN practice.problems p ON p.id = g.problem_id WHERE g.user_id = ? ORDER BY p.slug", u));
         out.put("studySettings", rows("SELECT daily_minutes, updated_at FROM practice.study_settings"
                 + " WHERE user_id = ?", u));
-        out.put("mockExams", rows("SELECT e.id, e.minutes, e.focus, e.started_at, e.ends_at, e.finished_at,"
+        out.put("mockExams", rows("SELECT e.id, e.minutes, e.focus, e.company, e.started_at, e.ends_at, e.finished_at,"
                 + " (SELECT array_agg(p.slug ORDER BY ep.position) FROM practice.mock_exam_problems ep"
                 + " JOIN practice.problems p ON p.id = ep.problem_id WHERE ep.exam_id = e.id) AS problems"
                 + " FROM practice.mock_exams e WHERE e.user_id = ? ORDER BY e.started_at", u));
+        out.put("oaReports", rows("SELECT id, company, taken_on, platform, minutes, questions::text AS questions,"
+                + " created_at FROM practice.oa_reports WHERE user_id = ? ORDER BY taken_on, id", u));
         out.put("notifications", rows("SELECT id, type, reason, job_id, company, title, version, created_at, read_at"
                 + " FROM core.notifications WHERE user_id = ? ORDER BY created_at", u));
         return ResponseEntity.ok()

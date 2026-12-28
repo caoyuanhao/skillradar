@@ -3,7 +3,9 @@ package com.skillradar.core.practice;
 import java.sql.Array;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +13,8 @@ import java.util.Optional;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
 import com.skillradar.core.practice.StudyPlanner.Candidate;
 import com.skillradar.core.practice.StudyPlanner.Deadline;
@@ -34,10 +38,17 @@ public class StudyPlanService {
 
     public record Settings(int dailyMinutes) {}
 
-    private final JdbcClient db;
+    /** What a deadline company's topic weights rest on; both 0: only the mix over all OAs. */
+    public record OaBasis(String company, int labelled, int reports) {}
 
-    public StudyPlanService(JdbcClient db) {
+    public record PlanView(@JsonUnwrapped Plan plan, List<OaBasis> oaBasis) {}
+
+    private final JdbcClient db;
+    private final OaProfileService profiles;
+
+    public StudyPlanService(JdbcClient db, OaProfileService profiles) {
         this.db = db;
+        this.profiles = profiles;
     }
 
     public Settings settings(long userId) {
@@ -53,7 +64,7 @@ public class StudyPlanService {
         return s;
     }
 
-    public Plan plan(long userId, LocalDate today, int days) {
+    public PlanView plan(long userId, LocalDate today, int days) {
         List<Deadline> deadlines = db.sql("""
                         SELECT id, company, title, (oa_deadline AT TIME ZONE 'UTC')::date
                         FROM core.applications
@@ -99,8 +110,16 @@ public class StudyPlanService {
                         rs.getObject(5, LocalDate.class)))
                 .list();
 
-        return StudyPlanner.plan(new Input(today, settings(userId).dailyMinutes(), days, deadlines, ratings,
-                candidates, reviews, null /* company OA profiles: P7.2 */));
+        Map<String, Map<String, Double>> weights = new HashMap<>();
+        List<OaBasis> basis = new ArrayList<>();
+        for (String company : deadlines.stream().map(Deadline::company).distinct().toList()) {
+            profiles.profile(company).ifPresent(p -> {
+                weights.put(company, p.weights());
+                basis.add(new OaBasis(company, p.labelled(), p.reports()));
+            });
+        }
+        return new PlanView(StudyPlanner.plan(new Input(today, settings(userId).dailyMinutes(), days, deadlines, ratings,
+                candidates, reviews, weights::get)), basis);
     }
 
     /**

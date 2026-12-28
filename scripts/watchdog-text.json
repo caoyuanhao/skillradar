@@ -1,0 +1,70 @@
+{
+  "en": {
+    "minutes": "{0} minutes",
+    "hours": "{0} hours",
+    "days": "{0} days",
+
+    "collectorTitle": "The collector does not answer",
+    "collectorDetail": "{0}. The reason is in the ingestion container's log.",
+    "collectionTitle": "No postings collected for {0}",
+    "collectionDockerOff": "Docker is not running. Start it and leave it on for about an hour: the collector catches up by itself.",
+    "collectionStopped": "Docker is running, but the collector is not. Start the stack with docker compose (see the README).",
+    "containerRestarting": "{0} keeps restarting",
+    "containerUnhealthy": "{0} is unhealthy",
+    "containerDetail": "The reason is in its log: docker logs skillradar-{0}-1",
+    "backupTitle": "No database backup for {0}",
+    "backupNoneTitle": "There is no database backup",
+    "backupNone": "Nothing in {0}.",
+    "backupDockerOff": "Docker was not running at the last attempt. The backup is caught up by itself once Docker is on.",
+    "backupFailed": "The last attempt failed: {0}.",
+    "backupNotRun": "It has not run since. Is the scheduled task \"SkillRadar DB Backup\" still there?",
+    "helloTitle": "The watchdog is on",
+    "helloDetail": "It checks collection, trends and backups every 30 minutes and tells you here when something is wrong.",
+
+    "header": "SkillRadar watchdog, {0:d MMMM HH:mm}",
+    "startDocker": "Start Docker",
+    "close": "Close",
+
+    "showDocker": "Docker:     {0} containers running",
+    "showDockerOff": "Docker:     not running",
+    "showCollected": "Collecting: last successful sync {0} ago",
+    "showNotCollected": "Collecting: unknown",
+    "showBackup": "Backup:     {0} old, in {1}",
+    "showNoBackup": "Backup:     none",
+    "showNoProblem": "Problems:   none"
+  },
+  "zh": {
+    "minutes": "{0} 分钟",
+    "hours": "{0} 小时",
+    "days": "{0} 天",
+
+    "collectorTitle": "抓取服务没有响应",
+    "collectorDetail": "{0}。原因见 ingestion 容器的日志。",
+    "collectionTitle": "已经 {0}没有抓取岗位",
+    "collectionDockerOff": "Docker 没有运行。启动后保持开启约 1 小时，数据会自动补上。",
+    "collectionStopped": "Docker 在运行，但抓取服务没有启动。请用 docker compose 启动（见 README）。",
+    "containerRestarting": "{0} 在反复重启",
+    "containerUnhealthy": "{0} 状态异常",
+    "containerDetail": "原因见它的日志：docker logs skillradar-{0}-1",
+    "backupTitle": "已经 {0}没有备份数据库",
+    "backupNoneTitle": "数据库还没有备份",
+    "backupNone": "{0} 里没有备份文件。",
+    "backupDockerOff": "上次备份时 Docker 没有运行。启动 Docker 后会自动补上。",
+    "backupFailed": "上次备份失败：{0}。",
+    "backupNotRun": "之后没有再运行过。请检查计划任务“SkillRadar DB Backup”还在不在。",
+    "helloTitle": "监控已开启",
+    "helloDetail": "每 30 分钟检查一次抓取、趋势和备份，出了问题会在这里告诉你。",
+
+    "header": "SkillRadar 监控，{0:M 月 d 日 HH:mm}",
+    "startDocker": "启动 Docker",
+    "close": "关闭",
+
+    "showDocker": "Docker：{0} 个容器在运行",
+    "showDockerOff": "Docker：没有运行",
+    "showCollected": "抓取：上次成功是 {0}前",
+    "showNotCollected": "抓取：还没有记录",
+    "showBackup": "备份：{0}前，在 {1}",
+    "showNoBackup": "备份：没有",
+    "showNoProblem": "问题：没有"
+  }
+}

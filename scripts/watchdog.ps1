@@ -17,7 +17,8 @@
     or Docker stays off.
 
   A problem is shown once two checks in a row have seen it, then daily while
-  it lasts. State and log are in %LOCALAPPDATA%\SkillRadar.
+  it lasts. State and log are in %LOCALAPPDATA%\SkillRadar. The texts are
+  English, or Chinese with WATCHDOG_LANG=zh in .env.
 
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\watchdog.ps1 -Show
@@ -64,16 +65,20 @@ function Get-StackContainer {
         })
 }
 
-function Get-AlertReport {
-    $port = 8081
-    $dotenv = Join-Path (Split-Path $PSScriptRoot -Parent) '.env'
-    if ((Test-Path -LiteralPath $dotenv) -and (Get-Content -LiteralPath $dotenv -Raw) -match '(?m)^INGESTION_PORT=(\d+)') { $port = $Matches[1] }
+# A setting from the stack's .env.
+function Get-Setting([string]$Name, [string]$Default) {
+    $file = Join-Path (Split-Path $PSScriptRoot -Parent) '.env'
+    if ((Test-Path -LiteralPath $file) -and (Get-Content -LiteralPath $file -Raw) -match "(?m)^$Name=(\w+)") { return $Matches[1] }
+    $Default
+}
+
+function Get-AlertReport([string]$Language) {
     Add-Type -AssemblyName System.Net.Http
     $handler = New-Object Net.Http.HttpClientHandler
     $handler.UseProxy = $false # a system-wide proxy would not reach localhost
     $http = New-Object Net.Http.HttpClient $handler
     $http.Timeout = [TimeSpan]::FromSeconds(20)
-    $r = $http.GetAsync("http://127.0.0.1:$port/v1/alerts").GetAwaiter().GetResult()
+    $r = $http.GetAsync("http://127.0.0.1:$(Get-Setting 'INGESTION_PORT' 8081)/v1/alerts?lang=$Language").GetAwaiter().GetResult()
     $body = [Text.Encoding]::UTF8.GetString($r.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
     if (-not $r.IsSuccessStatusCode) { throw "HTTP $([int]$r.StatusCode) $($body.Trim())" }
     ConvertFrom-AlertReport $body
@@ -111,7 +116,9 @@ function Show-Problem([object[]]$Problems) {
         Get-Process -Id $Matches[1] -ErrorAction SilentlyContinue | Where-Object { $_.StartTime.Ticks -eq $Matches[2] } | Stop-Process -Force
     }
     $file = Join-Path $DataDir 'window.json'
-    ConvertTo-Json -InputObject @($Problems) | Set-Content -LiteralPath $file -Encoding UTF8
+    ConvertTo-Json -Depth 3 -InputObject @{
+        header = Get-Text 'header' (Get-Date); startDocker = Get-Text 'startDocker'; close = Get-Text 'close'; problems = @($Problems)
+    } | Set-Content -LiteralPath $file -Encoding UTF8
     $script = Join-Path $PSScriptRoot 'watchdog-window.ps1'
     $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$script`" -File `"$file`""
     "$($p.Id) $($p.StartTime.Ticks)" | Set-Content -LiteralPath $open
@@ -119,13 +126,18 @@ function Show-Problem([object[]]$Problems) {
 
 try {
     if (-not $Show) { New-Item -ItemType Directory -Force -Path $DataDir | Out-Null }
+    $languages = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'watchdog-text.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $language = Get-Setting 'WATCHDOG_LANG' 'en'
+    if (-not $languages.$language) { $language = 'en' }
+    $Text = $languages.$language
+
     $first = -not (Test-Path -LiteralPath $stateFile)
     $state = if ($first) { New-WatchdogState } else { ConvertFrom-WatchdogState (Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8) }
 
     $containers = Get-StackContainer
     $report = $null; $why = ''
     if ($containers | Where-Object { $_.service -eq 'ingestion' -and $_.status -eq 'running' }) {
-        try { $report = Get-AlertReport } catch { $why = $_.Exception.GetBaseException().Message }
+        try { $report = Get-AlertReport $language } catch { $why = $_.Exception.GetBaseException().Message }
     }
     $problems = @(Get-StackProblem $state $containers $report $why $now)
 
@@ -143,16 +155,17 @@ try {
     }
 
     if ($Show) {
-        'Docker:     ' + $(if ($null -eq $containers) { 'not running' } else { "$(@($containers | Where-Object { $_.status -eq 'running' }).Count) containers running" })
-        'Collecting: ' + $(if ($state.last_success) { "last successful sync $(Format-Age ($now - $state.last_success)) ago" } else { 'unknown' })
-        'Backup:     ' + $(if ($backup -and $backup.newest) { "$(Format-Age ($now - $backup.newest)) old, in $dir" } else { 'none' })
-        if (-not $problems) { 'Problems:   none' }
+        $running = @($containers | Where-Object { $_.status -eq 'running' })
+        if ($null -eq $containers) { Get-Text 'showDockerOff' } else { Get-Text 'showDocker' $running.Count }
+        if ($state.last_success) { Get-Text 'showCollected' (Format-Age ($now - $state.last_success)) } else { Get-Text 'showNotCollected' }
+        if ($backup -and $backup.newest) { Get-Text 'showBackup' (Format-Age ($now - $backup.newest)) $dir } else { Get-Text 'showNoBackup' }
+        if (-not $problems) { Get-Text 'showNoProblem' }
         foreach ($p in $problems) { "`n* $($p.title)`n  $($p.detail)" }
         exit 0
     }
 
     # Shows on the first run that the window works.
-    if ($first) { $problems += @{ key = 'hello'; once = $true; title = 'The watchdog is on'; detail = 'It checks every 30 minutes and reports problems in this window.' } }
+    if ($first) { $problems += @{ key = 'hello'; once = $true; title = Get-Text 'helloTitle'; detail = Get-Text 'helloDetail' } }
     $window = @(Step-Watchdog $state $problems $now)
     if ($window -and -not (Test-FullScreen)) {
         Show-Problem $window

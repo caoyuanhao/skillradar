@@ -27,7 +27,7 @@ func TestPipelineState(t *testing.T) {
 	const day = 24 * time.Hour
 
 	empty, err := s.PipelineState(ctx, now)
-	if err != nil || !reflect.DeepEqual(alerts.Check(empty, now), []alerts.Alert{}) || !empty.LastSuccess.IsZero() {
+	if err != nil || !reflect.DeepEqual(alerts.Check(empty, now, ""), []alerts.Alert{}) || !empty.LastSuccess.IsZero() {
 		t.Fatalf("empty database: %+v %v", empty, err)
 	}
 

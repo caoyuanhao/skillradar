@@ -73,8 +73,8 @@ type alertsReply struct {
 	Alerts        []alerts.Alert `json:"alerts"`          // empty when all is well
 }
 
-func newAlertsReply(st alerts.State, now time.Time) alertsReply {
-	r := alertsReply{CheckedAt: now.UTC(), Alerts: alerts.Check(st, now)}
+func newAlertsReply(st alerts.State, now time.Time, lang string) alertsReply {
+	r := alertsReply{CheckedAt: now.UTC(), Alerts: alerts.Check(st, now, lang)}
 	if !st.LastSuccess.IsZero() {
 		t := st.LastSuccess.UTC()
 		r.LastSuccessAt = &t
@@ -82,13 +82,14 @@ func newAlertsReply(st alerts.State, now time.Time) alertsReply {
 	return r
 }
 
+// alerts answers in English, or in Chinese with ?lang=zh.
 func (a *API) alerts(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	st, err := a.Store.PipelineState(r.Context(), now)
 	if a.NetworkDown != nil {
 		st.NetworkDownSince, _ = a.NetworkDown()
 	}
-	a.reply(w, newAlertsReply(st, now), err)
+	a.reply(w, newAlertsReply(st, now, r.URL.Query().Get("lang")), err)
 }
 
 func (a *API) listCompanies(w http.ResponseWriter, r *http.Request) {

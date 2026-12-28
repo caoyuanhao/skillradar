@@ -111,7 +111,7 @@ Edit `.env` to change ports or credentials; every value has a default. All publi
 | Endpoint | Purpose |
 |---|---|
 | `GET /v1/stats` | Totals: companies, open/closed jobs, versions, pending outbox |
-| `GET /v1/alerts` | What needs attention right now, see [Monitoring](#monitoring) |
+| `GET /v1/alerts` | What needs attention right now, see [Monitoring](#monitoring); in Chinese with `?lang=zh` |
 | `GET /v1/companies` | Companies with sync status and open-job counts |
 | `POST /v1/companies/{id}/sync` | Sync now (`409` if already running) |
 | `GET /v1/jobs?q=&status=&company_id=&limit=&offset=` | Search postings |
@@ -242,7 +242,7 @@ First run (2026-11-10): 1.17 GB database → 142 MB dump in 106 s; restore drill
 | Trends are out of date | The collector has worked for 9 hours since the last build (one is due every 6) |
 | Companies deactivated | One entry per day, listed for a week |
 
-On Windows, `scripts/watchdog.ps1` shows them in a small window at the bottom right that takes no focus and stays until it is closed. It runs outside Docker, so it also reports what the API cannot: nothing collected for a day because Docker is off (with a button to start it), a container that keeps restarting, no database backup for two days. A problem is shown once two checks in a row have seen it, then daily while it lasts; deactivations are shown once. When the newest backup is over a day old and the database is up, it starts one.
+On Windows, `scripts/watchdog.ps1` shows them in a small window at the bottom right that takes no focus and stays until it is closed. It runs outside Docker, so it also reports what the API cannot: nothing collected for a day because Docker is off (with a button to start it), a container that keeps restarting, no database backup for two days. A problem is shown once two checks in a row have seen it, then daily while it lasts; deactivations are shown once. When the newest backup is over a day old and the database is up, it starts one. The window is in English, or in Chinese with `WATCHDOG_LANG=zh` in `.env`.
 
 ```powershell
 # check every 30 minutes (-Remove unregisters); the first check opens a window saying that it is on

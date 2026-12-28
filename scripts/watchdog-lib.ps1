@@ -1,14 +1,20 @@
 # The decisions of watchdog.ps1: no I/O, so tests/watchdog.test.ps1 can cover
 # them. Times are unix seconds. A problem is @{ key; title; detail; once } like
-# an alert of GET /v1/alerts, plus an optional action for the window.
+# an alert of GET /v1/alerts, plus an optional action for the window. The
+# caller sets $Text to one language of watchdog-text.json.
 
 $script:Hour = 3600
 $script:Day = 86400
 
+# A text with its {0}, {1} filled in from the further arguments.
+function Get-Text([string]$Name) {
+    [string]::Format([Globalization.CultureInfo]::InvariantCulture, $Text.$Name, [object[]]$args)
+}
+
 function Format-Age([long]$Seconds) {
-    if ($Seconds -lt 2 * $script:Hour) { return '{0} minutes' -f [math]::Floor($Seconds / 60) }
-    if ($Seconds -lt 2 * $script:Day) { return '{0} hours' -f [math]::Floor($Seconds / $script:Hour) }
-    return '{0} days' -f [math]::Floor($Seconds / $script:Day)
+    if ($Seconds -lt 2 * $script:Hour) { return Get-Text 'minutes' ([math]::Floor($Seconds / 60)) }
+    if ($Seconds -lt 2 * $script:Day) { return Get-Text 'hours' ([math]::Floor($Seconds / $script:Hour)) }
+    return Get-Text 'days' ([math]::Floor($Seconds / $script:Day))
 }
 
 function New-WatchdogState { @{ checked_at = 0; last_success = 0; restarts = @{}; seen = @{}; shown = @{} } }
@@ -50,16 +56,13 @@ function Get-StackProblem([hashtable]$State, $Containers, $Report, [string]$Repo
     }
     elseif ($collector.Count) {
         if ($collector[0].status -eq 'running') {
-            @{ key = 'collector'; title = 'The collector does not answer'; detail = "$ReportError. The reason is in the ingestion container's log." }
+            @{ key = 'collector'; title = Get-Text 'collectorTitle'; detail = Get-Text 'collectorDetail' $ReportError }
         }
     }
     elseif ($State.last_success -and $Now - $State.last_success -ge $script:Day) {
-        $p = @{ key = 'collection'; title = 'No postings collected for ' + (Format-Age ($Now - $State.last_success)) }
-        if ($null -eq $Containers) {
-            $p.detail = 'Docker is not running. Start it and leave it on for about an hour: the collector catches up by itself.'
-            $p.action = 'start-docker'
-        }
-        else { $p.detail = 'Docker is running, but the collector is not. Start the stack with docker compose (see the README).' }
+        $p = @{ key = 'collection'; title = Get-Text 'collectionTitle' (Format-Age ($Now - $State.last_success)) }
+        if ($null -eq $Containers) { $p.detail = Get-Text 'collectionDockerOff'; $p.action = 'start-docker' }
+        else { $p.detail = Get-Text 'collectionStopped' }
         $p
     }
 
@@ -68,11 +71,9 @@ function Get-StackProblem([hashtable]$State, $Containers, $Report, [string]$Repo
         $before = $State.restarts[$c.service]
         $State.restarts[$c.service] = $c.restarts
         $what = $null
-        if ($c.status -in 'restarting', 'dead' -or ($null -ne $before -and $c.restarts -gt $before)) { $what = 'keeps restarting' }
-        elseif ($c.status -eq 'running' -and $c.health -eq 'unhealthy') { $what = 'is unhealthy' }
-        if ($what) {
-            @{ key = "container:$($c.service)"; title = "$($c.service) $what"; detail = "The reason is in its log: docker logs skillradar-$($c.service)-1" }
-        }
+        if ($c.status -in 'restarting', 'dead' -or ($null -ne $before -and $c.restarts -gt $before)) { $what = 'containerRestarting' }
+        elseif ($c.status -eq 'running' -and $c.health -eq 'unhealthy') { $what = 'containerUnhealthy' }
+        if ($what) { @{ key = "container:$($c.service)"; title = Get-Text $what $c.service; detail = Get-Text 'containerDetail' $c.service } }
     }
 }
 
@@ -90,11 +91,11 @@ function Test-BackupDue([long]$Newest, $Attempt, $Containers, [long]$Now) {
 
 function Get-BackupProblem([long]$Newest, $Attempt, [string]$Dir, [long]$Now) {
     if ($Now - $Newest -lt 2 * $script:Day) { return }
-    $p = @{ key = 'backup'; title = 'No database backup for ' + (Format-Age ($Now - $Newest)) }
-    if (-not $Newest) { $p.title = 'There is no database backup'; $p.detail = "Nothing in $Dir." }
-    elseif ($Attempt -and -not $Attempt.ok) { $p.detail = "The last attempt failed: $($Attempt.text)." }
-    else { $p.detail = 'It has not run since. Is the scheduled task "SkillRadar DB Backup" still there?' }
-    if ($p.detail -match 'Docker is not running') { $p.detail += ' It is caught up by itself once Docker is on.' }
+    $p = @{ key = 'backup'; title = Get-Text 'backupTitle' (Format-Age ($Now - $Newest)) }
+    if (-not $Newest) { $p.title = Get-Text 'backupNoneTitle'; $p.detail = Get-Text 'backupNone' $Dir }
+    elseif (-not $Attempt -or $Attempt.ok) { $p.detail = Get-Text 'backupNotRun' }
+    elseif ($Attempt.text -match 'Docker is not running') { $p.detail = Get-Text 'backupDockerOff' }
+    else { $p.detail = Get-Text 'backupFailed' $Attempt.text }
     $p
 }
 

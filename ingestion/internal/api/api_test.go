@@ -74,9 +74,9 @@ func TestAlertsReplyFormat(t *testing.T) {
 		{alerts.State{LastSuccess: now.Add(-time.Hour).In(time.FixedZone("EST", -5*3600)),
 			Deactivated: []alerts.DeactivatedDay{{Day: now.Add(-24 * time.Hour), Names: []string{"Zürich AG"}}}},
 			`{"checked_at":"2026-12-28T12:00:00Z","last_success_at":"2026-12-28T11:00:00Z","alerts":[{"key":"deactivated:2026-12-27",` +
-				`"title":"1 company deactivated on 27 December","detail":"Its job board is gone (404), so syncing stopped and the open jobs were closed: Zürich AG.","once":true}]}`},
+				`"title":"1 company deactivated on 27 December","detail":"Its job board is gone (404), so syncing stopped and the open jobs were closed: Zürich AG. No action needed.","once":true}]}`},
 	} {
-		got, err := json.Marshal(newAlertsReply(tc.st, now))
+		got, err := json.Marshal(newAlertsReply(tc.st, now, ""))
 		if err != nil || string(got) != tc.want {
 			t.Errorf("%v\n got %s\nwant %s", err, got, tc.want)
 		}

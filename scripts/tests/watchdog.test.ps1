@@ -10,6 +10,9 @@ function Assert-Equal($Expected, $Actual, [string]$What) {
     $a = ConvertTo-Json -InputObject $Actual -Compress -Depth 5
     if ($e -ceq $a) { $script:passed++ } else { $script:failed++; Write-Host "FAIL $What`n  expected $e`n  got      $a" }
 }
+# What follows expects the English texts.
+$languages = Get-Content -LiteralPath (Join-Path $scripts 'watchdog-text.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$Text = $languages.en
 function Get-Key($Problems) { , @($Problems | Where-Object { $_ } | ForEach-Object { $_.key }) }
 
 $now = 1798459200 # 2026-12-28 12:00 UTC
@@ -28,12 +31,12 @@ Assert-Equal '2 days' (Format-Age (2 * $day)) 'age in days'
 
 # --- ConvertFrom-AlertReport: the example of TestAlertsReplyFormat in ingestion/internal/api/api_test.go
 $r = ConvertFrom-AlertReport ('{"checked_at":"2026-12-28T12:00:00Z","last_success_at":"2026-12-28T11:00:00Z","alerts":[{"key":"deactivated:2026-12-27",' +
-    '"title":"1 company deactivated on 27 December","detail":"Its job board is gone (404), so syncing stopped and the open jobs were closed: Z\u00fcrich AG.","once":true}]}')
+    '"title":"1 company deactivated on 27 December","detail":"Its job board is gone (404), so syncing stopped and the open jobs were closed: Z\u00fcrich AG. No action needed.","once":true}]}')
 Assert-Equal ($now - $hour) $r.last_success 'last success as unix time'
 Assert-Equal 1 $r.alerts.Count 'one alert'
 Assert-Equal 'deactivated:2026-12-27' $r.alerts[0].key 'alert key'
 Assert-Equal '1 company deactivated on 27 December' $r.alerts[0].title 'alert title'
-Assert-Equal $true $r.alerts[0].detail.EndsWith("were closed: Z$([char]0xFC)rich AG.") 'alert detail'
+Assert-Equal $true $r.alerts[0].detail.EndsWith("were closed: Z$([char]0xFC)rich AG. No action needed.") 'alert detail'
 Assert-Equal $true $r.alerts[0].once 'alert is news'
 $r = ConvertFrom-AlertReport '{"checked_at":"2026-12-28T12:00:00Z","last_success_at":null,"alerts":[]}'
 Assert-Equal 0 $r.last_success 'never synced'
@@ -95,7 +98,7 @@ Assert-Equal $true (Test-BackupDue ($now - 2 * $day) @{ at = $now - 6 * $hour; o
 Assert-Equal @() (Get-Key (Get-BackupProblem ($now - 2 * $day + 1) $off 'D:\b' $now)) 'not worth a word yet'
 $p = @(Get-BackupProblem ($now - 3 * $day) $off 'D:\b' $now)
 Assert-Equal 'No database backup for 3 days' $p[0].title 'backup age'
-Assert-Equal 'The last attempt failed: Docker is not running. It is caught up by itself once Docker is on.' $p[0].detail 'Docker was off'
+Assert-Equal 'Docker was not running at the last attempt. The backup is caught up by itself once Docker is on.' $p[0].detail 'Docker was off'
 $p = @(Get-BackupProblem ($now - 3 * $day) @{ at = $now; ok = $false; text = 'pg_dump failed (exit 1)' } 'D:\b' $now)
 Assert-Equal 'The last attempt failed: pg_dump failed (exit 1).' $p[0].detail 'backup failed'
 $p = @(Get-BackupProblem ($now - 3 * $day) $ok 'D:\b' $now)
@@ -141,6 +144,23 @@ foreach ($key in $s.Keys) { Assert-Equal $s[$key] $back[$key] "state survives be
 foreach ($json in '', 'null', '[]', '{"checked_at":', '{"seen":null}') {
     Assert-Equal 0 (ConvertFrom-WatchdogState $json).seen.Count "unreadable state: $json"
 }
+
+# --- watchdog-text.json: both languages have every text, with the same blanks.
+$names = @($languages.en.PSObject.Properties.Name)
+Assert-Equal $names @($languages.zh.PSObject.Properties.Name) 'texts in both languages'
+foreach ($name in $names) {
+    $en = $languages.en.$name; $zh = $languages.zh.$name
+    Assert-Equal @([regex]::Matches($en, '\{\d') | ForEach-Object Value) @([regex]::Matches($zh, '\{\d') | ForEach-Object Value) "blanks of $name"
+    Assert-Equal $true ($zh -match '[\u4e00-\u9fff]' -and $en -notmatch '[^\x00-\x7F]') "$name is translated"
+}
+$source = (Get-ChildItem $scripts -Filter 'watchdog*.ps1' | Get-Content -Raw) -join "`n"
+$used = @([regex]::Matches($source, "Get-Text '(\w+)'|\`$what = '(\w+)'") | ForEach-Object { $_.Groups[1].Value + $_.Groups[2].Value } | Sort-Object -Unique)
+Assert-Equal @($names | Sort-Object) $used 'every text is used, and every one used exists'
+$Text = $languages.zh
+Assert-Equal "3 $([char]0x5929)" (Format-Age (3 * $day)) 'days in Chinese'
+$s = New-WatchdogState; $s.last_success = $now - 3 * $day
+$p = @(Get-StackProblem $s $null $null '' $now)
+Assert-Equal $true $p[0].title.Contains("3 $([char]0x5929)") 'blanks are filled in Chinese'
 
 # --- Every script parses in this PowerShell.
 foreach ($file in Get-ChildItem $scripts -Filter *.ps1) {

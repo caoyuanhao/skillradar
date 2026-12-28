@@ -9,9 +9,7 @@
 package alerts
 
 import (
-	"fmt"
 	"math"
-	"strings"
 	"time"
 )
 
@@ -39,7 +37,7 @@ const (
 	// in the first seven weeks was 6.7 hours of collecting.
 	BuildWithin = 9 * time.Hour
 
-	// Deactivations stay listed for this many days.
+	// Deactivations stay listed for this many days, each with up to maxNames names.
 	DeactivatedDays = 7
 	maxNames        = 8
 )
@@ -81,77 +79,31 @@ type Alert struct {
 }
 
 // Check returns what is wrong now, most urgent first; empty when all is well.
-func Check(s State, now time.Time) []Alert {
-	out := []Alert{}
-
+// The texts are Chinese if lang is "zh", otherwise English.
+func Check(s State, now time.Time, lang string) []Alert {
+	out, w := []Alert{}, in(lang)
+	add := func(key string, a Alert) {
+		a.Key = key
+		out = append(out, a)
+	}
 	if s.Overdue >= MinOverdue && now.Sub(s.LastSuccess) >= StalledAfter {
-		d := fmt.Sprintf("%d companies are waiting, but no sync has succeeded for %s.", s.Overdue, rough(now.Sub(s.LastSuccess)))
-		if s.LastSuccess.IsZero() {
-			d = fmt.Sprintf("%d companies are waiting and no sync has ever succeeded.", s.Overdue)
-		}
-		if s.NetworkDownSince.IsZero() {
-			d += " The reason is in the ingestion container's log."
-		} else {
-			d += fmt.Sprintf(" This computer has not reached any job board for %s (DNS or connection failures).",
-				rough(now.Sub(s.NetworkDownSince)))
-		}
-		out = append(out, Alert{Key: "collection", Title: "Collection has stopped", Detail: d})
+		add("collection", w.collection(s, now))
 	}
-
 	for _, p := range s.Platforms {
-		if p.Failing < max(MinFailing, int(math.Ceil(FailingShare*float64(p.Active)))) {
-			continue
+		if p.Failing >= max(MinFailing, int(math.Ceil(FailingShare*float64(p.Active)))) {
+			add("platform:"+p.ATS, w.platform(p))
 		}
-		name := strings.ToUpper(p.ATS[:1]) + p.ATS[1:]
-		out = append(out, Alert{Key: "platform:" + p.ATS, Title: name + " syncs keep failing",
-			Detail: fmt.Sprintf("%d of %d companies have failed %d or more times in a row. Latest error: %s",
-				p.Failing, p.Active, FailingAfter, p.LastError)})
 	}
-
 	if s.Unextracted >= MinUnextracted {
-		out = append(out, Alert{Key: "extraction", Title: "Skill extraction is behind",
-			Detail: fmt.Sprintf("%d posting versions have waited more than %s for it, so trends are missing them."+
-				" The reason is in the skill-extractor container's log.", s.Unextracted, rough(ExtractWithin))})
+		add("extraction", w.extraction(s))
 	}
-
 	if s.WorkedSinceBuild >= BuildWithin {
-		last := "They were never built"
-		if !s.LastBuild.IsZero() {
-			last = "The last build was " + rough(now.Sub(s.LastBuild)) + " ago"
-		}
-		out = append(out, Alert{Key: "trends", Title: "Trends are out of date",
-			Detail: last + "; one is due every 6 hours while the stack is up. The reason is in the trends-builder container's log."})
+		add("trends", w.trends(s, now))
 	}
-
 	for _, d := range s.Deactivated {
-		what, whose := fmt.Sprintf("%d companies", len(d.Names)), "Their job boards are"
-		if len(d.Names) == 1 {
-			what, whose = "1 company", "Its job board is"
-		}
-		out = append(out, Alert{Key: "deactivated:" + d.Day.Format(time.DateOnly), Once: true,
-			Title: what + " deactivated on " + d.Day.Format("2 January"),
-			Detail: whose + " gone (404), so syncing stopped and the open jobs were closed: " +
-				list(d.Names) + "."})
+		a := w.deactivated(d)
+		a.Once = true
+		add("deactivated:"+d.Day.Format(time.DateOnly), a)
 	}
 	return out
-}
-
-// list joins names, cut to maxNames.
-func list(names []string) string {
-	if len(names) <= maxNames {
-		return strings.Join(names, ", ")
-	}
-	return fmt.Sprintf("%s and %d more", strings.Join(names[:maxNames], ", "), len(names)-maxNames)
-}
-
-// rough renders a duration the way a person would say it.
-func rough(d time.Duration) string {
-	switch {
-	case d < 2*time.Hour:
-		return fmt.Sprintf("%d minutes", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%d hours", int(d.Hours()))
-	default:
-		return fmt.Sprintf("%d days", int(d.Hours()/24))
-	}
 }

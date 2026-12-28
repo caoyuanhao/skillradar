@@ -48,7 +48,18 @@ RETRY_DEFERRED = timedelta(minutes=10)
 
 # Roles for one week: the latest version of every job open at any time
 # during [start, end), collapsed to (company, normalized title).
+#
+# A role is 'new' when first seen this week and after its company's first
+# successful sync: whatever that sync found was already posted before we
+# looked (the backlog), whenever the company was added. first_seen_at of
+# those jobs equals that sync's finished_at. The first tracked week is never
+# 'new' (it is partial).
 ROLES_SQL = """
+CREATE TEMP TABLE w_baseline ON COMMIT DROP AS
+SELECT company_id, min(finished_at) AS first_sync
+FROM ingestion.sync_runs WHERE status <> 'error'
+GROUP BY company_id;
+
 CREATE TEMP TABLE w_versions ON COMMIT DROP AS
 SELECT DISTINCT ON (j.id)
        j.id AS job_id, j.company_id,
@@ -67,11 +78,13 @@ FROM (
            mode() WITHIN GROUP (ORDER BY p.family) AS family,
            mode() WITHIN GROUP (ORDER BY p.level)  AS level,
            bool_or(p.is_tech)                      AS is_tech,
-           min(w.first_seen_at) >= %(start)s AND %(start)s > %(tracking_start)s AS is_new,
+           min(w.first_seen_at) >= %(start)s AND %(start)s > %(tracking_start)s
+               AND min(w.first_seen_at) > coalesce(b.first_sync, '-infinity') AS is_new,
            array_agg(w.version_id)                 AS versions
     FROM w_versions w
     JOIN skills.job_profiles p ON p.job_version_id = w.version_id
-    GROUP BY w.company_id, w.title
+    LEFT JOIN w_baseline b ON b.company_id = w.company_id
+    GROUP BY w.company_id, w.title, b.first_sync
 ) r;
 ANALYZE w_roles;
 

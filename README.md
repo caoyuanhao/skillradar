@@ -150,7 +150,7 @@ CLI: `ingestion migrate`, `ingestion seed data/companies.csv`. Main settings (en
 `analytics.trends.build` (compose service `trends-builder`, every 6 hours) turns extractions into trend tables (migration `00004_trends.sql`):
 
 - **Counting unit** – a *role* = company + normalized title, so a posting repeated across locations counts once; its skills are the union over the postings at the strongest requirement level.
-- **Weekly snapshots** – per ISO week, family × level, for roles *open* during the week and roles *first seen* that week: share of roles, required share, companies.
+- **Weekly snapshots** – per ISO week, family × level, for roles *open* during the week and roles *first seen* that week (what a company's first sync finds is its backlog, never new, so adding companies does not inflate the count): share of roles, required share, companies.
 - **Co-occurrence** – skill pairs over open tech roles with lift, PMI and conditional probabilities.
 - **Company stacks** and a **published-month cross-section**, labeled as survivorship-biased (closed postings before tracking are missing).
 - **Growth** ranks skills by the OLS slope of weekly share and refuses to rank until 4 full weeks exist.
@@ -235,7 +235,7 @@ First run (2026-11-10): 1.17 GB database → 142 MB dump in 106 s; restore drill
 |---|---|
 | Go services | `go vet ./... && go test ./...` (in `ingestion/` or `judge/`). Sandbox integration and security tests: `judge/scripts/test-sandbox.sh` (needs Docker; runs them in a Linux container). Store integration tests need `TEST_DATABASE_URL=postgres://skillradar:skillradar@localhost:5432/skillradar_test?sslmode=disable` (the name must end in `_test`; created by `deploy/compose/initdb`) |
 | core-api | `./mvnw verify` (70 tests; integration tests start Postgres, Redis, SeaweedFS and Redpanda with Testcontainers, so Docker must be running) |
-| Python services | `uv run ruff check . && uv run pytest` |
+| Python services | `uv run ruff check . && uv run pytest`. The trends SQL test needs `TEST_DATABASE_URL` too, after the Go store tests created the schema (use `127.0.0.1`, not `localhost`: on Windows the IPv6 attempt can hang for two minutes) |
 | web | `npm run lint && npm test && npm run build` (unit tests plus component tests in jsdom with Testing Library) |
 | Event contracts | [`docs/events`](docs/events) holds one example per Kafka event; the producer's and the consumer's tests (Go and Java) both read it, so a renamed field fails the build on both sides |
 | End to end | `python scripts/e2e_practice.py` against the running stack (through nginx): a throw-away account submits solutions ending in AC (C++, Java, Python), WA, TLE, CE, RE and MLE, each verdict checked by polling and by the SSE push, then the account is deleted |

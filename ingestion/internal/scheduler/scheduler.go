@@ -209,7 +209,7 @@ func (s *Scheduler) syncAndSchedule(ctx context.Context, c store.Company, trigge
 			since := streak.Since.UTC().Format(time.RFC3339)
 			s.Log.Warn("deactivating company: board keeps returning not found", "company", c.Name,
 				"ats", c.ATS, "board", c.BoardToken, "times", streak.Count, "since", since)
-			if dErr := s.Store.Deactivate(bg, c.ID, fmt.Sprintf("deactivated: board not found %d times since %s: %v",
+			if dErr := s.Store.Deactivate(bg, c.ID, fmt.Sprintf("board not found %d times since %s: %v",
 				streak.Count, since, err)); dErr != nil {
 				s.Log.Error("deactivate", "company", c.Name, "err", dErr)
 			}

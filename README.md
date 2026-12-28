@@ -111,6 +111,7 @@ Edit `.env` to change ports or credentials; every value has a default. All publi
 | Endpoint | Purpose |
 |---|---|
 | `GET /v1/stats` | Totals: companies, open/closed jobs, versions, pending outbox |
+| `GET /v1/alerts` | What needs attention right now, see [Monitoring](#monitoring) |
 | `GET /v1/companies` | Companies with sync status and open-job counts |
 | `POST /v1/companies/{id}/sync` | Sync now (`409` if already running) |
 | `GET /v1/jobs?q=&status=&company_id=&limit=&offset=` | Search postings |
@@ -160,7 +161,7 @@ APIs: analytics `GET /v1/trends/{meta,skills,skills/{id},growth,network,companie
 
 First findings: [What the tech job market asks for (Nov 2026)](docs/analysis/skill-market-report.md).
 
-**Always-on collection.** [`deploy/server`](deploy/server/README.md) runs the collector on a small VM (profiles for an Azure 2 GB VM and Oracle Cloud's Always Free ARM tier; every port bound to localhost, daily backups, one-command migration of the local database). For now collection runs on a laptop and pauses while it sleeps.
+**Always-on collection.** [`deploy/server`](deploy/server/README.md) runs the collector on a small VM (profiles for an Azure 2 GB VM and Oracle Cloud's Always Free ARM tier; every port bound to localhost, daily backups, one-command migration of the local database). For now collection runs on a laptop and pauses while it sleeps or Docker is off.
 
 ## Personal layer (P4)
 
@@ -225,9 +226,30 @@ The database is the only state that cannot be rebuilt (job version history accum
 |---|---|
 | `backup-db.ps1` | `pg_dump` (custom format, compressed) in a throw-away container of the same Postgres image, written to the backup folder (`-BackupDir`, else `SKILLRADAR_BACKUP_DIR`, else the path in the git-ignored `scripts/backup-dir.local`, else `skillradar-backups` next to the repo), verified with `pg_restore --list`, newest 7 kept, logged to `backup.log`; logs a warning when the folder is on the same physical disk as Docker's data |
 | `restore-db.ps1` | Restore drill: restores the newest dump into a scratch database, compares every table's row count with the live DB, drops the scratch DB. Overwriting the live DB needs `-Target skillradar -Force` |
-| `register-backup-task.ps1` | Registers a daily Windows scheduled task (03:30, catches up after sleep) and test-runs it; `-Remove` unregisters |
+| `register-backup-task.ps1` | Registers a daily Windows scheduled task (03:30, catches up after sleep) and test-runs it; `-Remove` unregisters. The backup fails while Docker is off; the watchdog below starts it again |
 
 First run (2026-11-10): 1.17 GB database → 142 MB dump in 106 s; restore drill matched all 6 tables (89,828 postings) in 64 s.
+
+## Monitoring
+
+`GET /v1/alerts` lists what a person should look at. The stack runs on a laptop that sleeps and whose Docker is often off, so the rules ([`internal/alerts`](ingestion/internal/alerts/alerts.go)) compare the work that was due with the work that got done instead of looking at the clock:
+
+| Alert | Condition |
+|---|---|
+| Collection has stopped | 10 or more companies are over an hour late, and no sync has succeeded for an hour; says so when the network is down |
+| A platform keeps failing | On Greenhouse, Lever or Ashby, at least 20 companies and 5% of the platform's total have failed 3 times in a row: its API changed, or it blocks us |
+| Skill extraction is behind | 10 or more posting versions have waited over 3 hours |
+| Trends are out of date | The collector has worked for 9 hours since the last build (one is due every 6) |
+| Companies deactivated | One entry per day, listed for a week |
+
+On Windows, `scripts/watchdog.ps1` shows them in a small window at the bottom right that takes no focus and stays until it is closed. It runs outside Docker, so it also reports what the API cannot: nothing collected for a day because Docker is off (with a button to start it), a container that keeps restarting, no database backup for two days. A problem is shown once two checks in a row have seen it, then daily while it lasts; deactivations are shown once. When the newest backup is over a day old and the database is up, it starts one.
+
+```powershell
+# check every 30 minutes (-Remove unregisters); the first check opens a window saying that it is on
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\register-watchdog-task.ps1
+# print what is wrong right now, change nothing
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\watchdog.ps1 -Show
+```
 
 ## Tests
 
@@ -237,6 +259,7 @@ First run (2026-11-10): 1.17 GB database → 142 MB dump in 106 s; restore drill
 | core-api | `./mvnw verify` (70 tests; integration tests start Postgres, Redis, SeaweedFS and Redpanda with Testcontainers, so Docker must be running) |
 | Python services | `uv run ruff check . && uv run pytest`. The trends SQL test needs `TEST_DATABASE_URL` too, after the Go store tests created the schema (use `127.0.0.1`, not `localhost`: on Windows the IPv6 attempt can hang for two minutes) |
 | web | `npm run lint && npm test && npm run build` (unit tests plus component tests in jsdom with Testing Library) |
+| Windows scripts | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\watchdog.test.ps1` (the watchdog's decisions) |
 | Event contracts | [`docs/events`](docs/events) holds one example per Kafka event; the producer's and the consumer's tests (Go and Java) both read it, so a renamed field fails the build on both sides |
 | End to end | `python scripts/e2e_practice.py` against the running stack (through nginx): a throw-away account submits solutions ending in AC (C++, Java, Python), WA, TLE, CE, RE and MLE, each verdict checked by polling and by the SSE push, then the account is deleted |
 

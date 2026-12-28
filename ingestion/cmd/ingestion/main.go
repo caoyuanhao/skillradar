@@ -170,7 +170,7 @@ func serve(ctx context.Context, log *slog.Logger) error {
 		Breaker: scheduler.DefaultBreaker()}
 
 	mux := server.NewMux("ingestion", version, checkers)
-	(&api.API{Store: st, Syncer: sy, Trigger: sched, Log: log}).Register(mux)
+	(&api.API{Store: st, Syncer: sy, Trigger: sched, NetworkDown: sched.Breaker.Down, Log: log}).Register(mux)
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
 	var wg sync.WaitGroup

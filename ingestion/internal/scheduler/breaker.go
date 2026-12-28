@@ -100,6 +100,16 @@ func (b *Breaker) Unreachable(now time.Time) (open, opened bool) {
 	return true, opened
 }
 
+// Down reports whether the breaker is open, and since when.
+func (b *Breaker) Down() (since time.Time, down bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.open {
+		return time.Time{}, false
+	}
+	return b.since, true
+}
+
 // Abandon releases a probe that ended without a verdict (shutdown, lock
 // held elsewhere), so the next tick can send another.
 func (b *Breaker) Abandon() {

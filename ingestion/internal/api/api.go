@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"skillradar/ingestion/internal/alerts"
 	"skillradar/ingestion/internal/store"
 	"skillradar/ingestion/internal/syncer"
 )
@@ -24,11 +25,15 @@ type API struct {
 	Store   *store.Store
 	Syncer  *syncer.Syncer
 	Trigger Trigger
-	Log     *slog.Logger
+	// NetworkDown reports whether syncing is paused because nothing is
+	// reachable, and since when. Optional.
+	NetworkDown func() (since time.Time, down bool)
+	Log         *slog.Logger
 }
 
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/stats", a.stats)
+	mux.HandleFunc("GET /v1/alerts", a.alerts)
 	mux.HandleFunc("GET /v1/companies", a.listCompanies)
 	mux.HandleFunc("POST /v1/companies/{id}/sync", a.syncCompany)
 	mux.HandleFunc("GET /v1/jobs", a.listJobs)
@@ -59,6 +64,31 @@ func (a *API) topSkills(w http.ResponseWriter, r *http.Request) {
 func (a *API) stats(w http.ResponseWriter, r *http.Request) {
 	st, err := a.Store.Stats(r.Context())
 	a.reply(w, st, err)
+}
+
+// alertsReply is read by scripts/watchdog.ps1.
+type alertsReply struct {
+	CheckedAt     time.Time      `json:"checked_at"`
+	LastSuccessAt *time.Time     `json:"last_success_at"` // null before the first sync
+	Alerts        []alerts.Alert `json:"alerts"`          // empty when all is well
+}
+
+func newAlertsReply(st alerts.State, now time.Time) alertsReply {
+	r := alertsReply{CheckedAt: now.UTC(), Alerts: alerts.Check(st, now)}
+	if !st.LastSuccess.IsZero() {
+		t := st.LastSuccess.UTC()
+		r.LastSuccessAt = &t
+	}
+	return r
+}
+
+func (a *API) alerts(w http.ResponseWriter, r *http.Request) {
+	now := time.Now()
+	st, err := a.Store.PipelineState(r.Context(), now)
+	if a.NetworkDown != nil {
+		st.NetworkDownSince, _ = a.NetworkDown()
+	}
+	a.reply(w, newAlertsReply(st, now), err)
 }
 
 func (a *API) listCompanies(w http.ResponseWriter, r *http.Request) {

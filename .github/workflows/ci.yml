@@ -123,6 +123,18 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  scripts:
+    name: windows scripts
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell # 5.1, like the scheduled tasks
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts\tests\watchdog.test.ps1
+      - name: watchdog on a machine without the stack
+        run: scripts\watchdog.ps1 -Show
+
   images:
     name: docker images
     runs-on: ubuntu-latest

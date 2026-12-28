@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -8,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"skillradar/ingestion/internal/alerts"
 	"skillradar/ingestion/internal/store"
 )
 
@@ -55,6 +58,27 @@ func TestReplyMapsErrors(t *testing.T) {
 		a.reply(rec, map[string]int{"ok": 1}, c.err)
 		if rec.Code != c.code || rec.Header().Get("Content-Type") != "application/json" {
 			t.Errorf("%v: %d %q", c.err, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+}
+
+// scripts/watchdog.ps1 reads these field names (scripts/tests/watchdog.test.ps1
+// has the same example).
+func TestAlertsReplyFormat(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		st   alerts.State
+		want string
+	}{
+		{alerts.State{}, `{"checked_at":"2026-12-28T12:00:00Z","last_success_at":null,"alerts":[]}`},
+		{alerts.State{LastSuccess: now.Add(-time.Hour).In(time.FixedZone("EST", -5*3600)),
+			Deactivated: []alerts.DeactivatedDay{{Day: now.Add(-24 * time.Hour), Names: []string{"Zürich AG"}}}},
+			`{"checked_at":"2026-12-28T12:00:00Z","last_success_at":"2026-12-28T11:00:00Z","alerts":[{"key":"deactivated:2026-12-27",` +
+				`"title":"1 company deactivated on 27 December","detail":"Its job board is gone (404), so syncing stopped and the open jobs were closed: Zürich AG.","once":true}]}`},
+	} {
+		got, err := json.Marshal(newAlertsReply(tc.st, now))
+		if err != nil || string(got) != tc.want {
+			t.Errorf("%v\n got %s\nwant %s", err, got, tc.want)
 		}
 	}
 }

@@ -430,7 +430,7 @@ func TestDeactivateClosesOpenJobs(t *testing.T) {
 	sync(t, s, c, job("a", "A", "x"), job("b", "B", "y"))
 	before := closedEvents(t, s)
 
-	if err := s.Deactivate(ctx, c.ID, "deactivated: board not found"); err != nil {
+	if err := s.Deactivate(ctx, c.ID, "board not found"); err != nil {
 		t.Fatal(err)
 	}
 	if got := closedJobs(t, s, c.ID); len(got) != 2 || !got["a"] || !got["b"] {

@@ -130,6 +130,7 @@ func (s *Store) ScheduleNext(ctx context.Context, id int64, next time.Time, tier
 // UPDATE ... SET active = true, next_sync_at = now(): the next sync reopens
 // the jobs it still lists.
 func (s *Store) Deactivate(ctx context.Context, id int64, reason string) error {
+	reason = deactivatedPrefix + reason
 	_, err := s.closeAllOpen(ctx, id, &reason)
 	return err
 }

@@ -127,3 +127,23 @@ func TestAbandonedProbeCanBeResent(t *testing.T) {
 		t.Fatal("abandoned probe must free the slot")
 	}
 }
+
+func TestDownSinceItOpened(t *testing.T) {
+	b, now := testBreaker(), time.Now()
+	if since, down := b.Down(); down || !since.IsZero() {
+		t.Fatalf("new breaker: %v %v", since, down)
+	}
+	for range 3 {
+		b.Unreachable(now)
+	}
+	// a failed probe an hour later does not restart the clock
+	b.Permit(now.Add(time.Hour))
+	b.Unreachable(now.Add(time.Hour))
+	if since, down := b.Down(); !down || !since.Equal(now) {
+		t.Errorf("open: since %v down %v, want %v", since, down, now)
+	}
+	b.Reached(now.Add(2 * time.Hour))
+	if since, down := b.Down(); down || !since.IsZero() {
+		t.Errorf("closed again: %v %v", since, down)
+	}
+}

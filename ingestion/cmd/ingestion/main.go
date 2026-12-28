@@ -166,7 +166,8 @@ func serve(ctx context.Context, log *slog.Logger) error {
 	policy := scheduler.DefaultPolicy()
 	policy.Intervals = map[string]time.Duration{"hot": cfg.HotInterval, "normal": cfg.NormalInterval, "cold": cfg.ColdInterval}
 	sched := &scheduler.Scheduler{Store: st, Syncer: sy, Locker: lock.New(rdb), Policy: policy,
-		Workers: cfg.Workers, Tick: cfg.Tick, LockTTL: 15 * time.Minute, Log: log}
+		Workers: cfg.Workers, Tick: cfg.Tick, LockTTL: 15 * time.Minute, Log: log,
+		Breaker: scheduler.DefaultBreaker()}
 
 	mux := server.NewMux("ingestion", version, checkers)
 	(&api.API{Store: st, Syncer: sy, Trigger: sched, Log: log}).Register(mux)

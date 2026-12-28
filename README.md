@@ -106,7 +106,7 @@ Edit `.env` to change ports or credentials; every value has a default. All publi
 - **Change detection**: HTML → stable plain text → SHA-256 content hash. A new hash creates a new row in `job_versions`; formatting-only changes do not.
 - **Lifecycle**: new → `job.created`; edited → `job.updated`; missing on 3 consecutive syncs → `CLOSED` + `job.closed` (soft delete); listed again → `job.reopened`. An empty listing while ≥3 jobs are open is treated as an anomaly and closes nothing.
 - **Transactional outbox**: job rows, versions and events are written in one transaction; a relay publishes them to Kafka topic `jobs.changed` (keyed by job ID → per-job ordering, at-least-once).
-- **Scheduling**: tiers `hot` 2h / `normal` 24h / `cold` 72h with ±10% jitter; failures back off exponentially; boards quiet for 30 days drop to `cold` and come back on change. A Redis lock (token + Lua compare-and-delete) plus a Postgres row lock prevent concurrent syncs of one company.
+- **Scheduling**: tiers `hot` 2h / `normal` 24h / `cold` 72h with ±10% jitter; failures back off exponentially; when DNS or connections fail for 5 companies in a row (the laptop just woke up, Wi-Fi is off) a circuit breaker pauses dispatching instead of booking the outage against every company, and probes with one sync at a time (30 s, doubling to 5 min) until a board answers; boards quiet for 30 days drop to `cold` and come back on change. A Redis lock (token + Lua compare-and-delete) plus a Postgres row lock prevent concurrent syncs of one company.
 
 | Endpoint | Purpose |
 |---|---|

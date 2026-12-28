@@ -23,6 +23,8 @@ type Scheduler struct {
 	Tick    time.Duration
 	LockTTL time.Duration
 	Log     *slog.Logger
+	// Breaker, when set, pauses dispatching while the network is down.
+	Breaker *Breaker
 
 	mu       sync.Mutex
 	inflight map[int64]bool
@@ -31,14 +33,14 @@ type Scheduler struct {
 // Run blocks until ctx is cancelled, then waits for in-flight syncs.
 func (s *Scheduler) Run(ctx context.Context) {
 	s.inflight = map[int64]bool{}
-	work := make(chan store.Company)
+	work := make(chan job)
 	var wg sync.WaitGroup
 	for range s.Workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for c := range work {
-				s.syncOne(ctx, c)
+			for j := range work {
+				s.syncOne(ctx, j)
 			}
 		}()
 	}
@@ -59,11 +61,28 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
-func (s *Scheduler) dispatch(ctx context.Context, work chan<- store.Company) {
+// job is one company to sync; probe marks the single sync sent out to test
+// whether the network is back while the breaker is open.
+type job struct {
+	c     store.Company
+	probe bool
+}
+
+func (s *Scheduler) dispatch(ctx context.Context, work chan<- job) {
+	probe := false
+	if s.Breaker != nil {
+		var ok bool
+		if ok, probe = s.Breaker.Permit(time.Now()); !ok {
+			return
+		}
+	}
 	due, err := s.Store.DueCompanies(ctx, time.Now(), s.Workers*4)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.Log.Error("load due companies", "err", err)
+		}
+		if probe {
+			s.Breaker.Abandon()
 		}
 		return
 	}
@@ -72,11 +91,20 @@ func (s *Scheduler) dispatch(ctx context.Context, work chan<- store.Company) {
 			continue // still running from a previous tick
 		}
 		select {
-		case work <- c:
+		case work <- job{c: c, probe: probe}:
+			if probe {
+				return // one probe at a time
+			}
 		case <-ctx.Done():
 			s.release(c.ID)
+			if probe {
+				s.Breaker.Abandon()
+			}
 			return
 		}
+	}
+	if probe {
+		s.Breaker.Abandon() // nothing was due
 	}
 }
 
@@ -107,8 +135,14 @@ func (s *Scheduler) SyncNow(ctx context.Context, c store.Company) (store.SyncSta
 	return stats, true, err
 }
 
-func (s *Scheduler) syncOne(ctx context.Context, c store.Company) {
+func (s *Scheduler) syncOne(ctx context.Context, j job) {
+	c := j.c
 	defer s.release(c.ID)
+	if j.probe {
+		// A probe that ends without reaching anything frees the slot. After
+		// a verdict (Reached / Unreachable) this is a no-op.
+		defer s.Breaker.Abandon()
+	}
 	lk, ok, err := s.Locker.TryLock(ctx, lockKey(c.ID), s.LockTTL)
 	if err != nil {
 		s.Log.Error("acquire lock", "company", c.Name, "err", err)
@@ -122,6 +156,35 @@ func (s *Scheduler) syncOne(ctx context.Context, c store.Company) {
 	_, _ = s.syncAndSchedule(ctx, c, "scheduled")
 }
 
+// networkDown feeds the breaker and reports whether this failure should be
+// left unrecorded because the network, not the company, is at fault.
+func (s *Scheduler) networkDown(c store.Company, err error) bool {
+	if s.Breaker == nil {
+		return false
+	}
+	now := time.Now()
+	if !IsNetworkError(err) {
+		s.reached(now)
+		return false
+	}
+	open, opened := s.Breaker.Unreachable(now)
+	if opened {
+		s.Log.Warn("network looks down: pausing syncs", "failures_in_a_row", s.Breaker.Threshold,
+			"last_company", c.Name, "err", err)
+	}
+	return open
+}
+
+func (s *Scheduler) reached(now time.Time) {
+	if s.Breaker == nil {
+		return
+	}
+	if down, held := s.Breaker.Reached(now); down > 0 {
+		s.Log.Info("network is back: resuming syncs", "down_for", down.Round(time.Second).String(),
+			"failures_not_recorded", held)
+	}
+}
+
 func (s *Scheduler) syncAndSchedule(ctx context.Context, c store.Company, trigger string) (store.SyncStats, error) {
 	started := time.Now()
 	stats, err := s.Syncer.SyncCompany(ctx, c, trigger)
@@ -130,6 +193,9 @@ func (s *Scheduler) syncAndSchedule(ctx context.Context, c store.Company, trigge
 	if err != nil {
 		if ctx.Err() != nil {
 			return stats, err // shutting down: leave it due
+		}
+		if s.networkDown(c, err) {
+			return stats, err // not the company's fault: leave it due
 		}
 		next := s.Policy.NextAfterFailure(now, c.Tier, c.ConsecutiveFailures+1)
 		s.Log.Warn("company sync failed", "company", c.Name, "err", err,
@@ -148,6 +214,7 @@ func (s *Scheduler) syncAndSchedule(ctx context.Context, c store.Company, trigge
 		return stats, err
 	}
 
+	s.reached(now)
 	var lastChange time.Time
 	if c.LastChangeAt != nil {
 		lastChange = *c.LastChangeAt

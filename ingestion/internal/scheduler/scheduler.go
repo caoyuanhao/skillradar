@@ -12,12 +12,24 @@ import (
 
 	"skillradar/ingestion/internal/lock"
 	"skillradar/ingestion/internal/store"
-	"skillradar/ingestion/internal/syncer"
 )
 
+// Companies is the part of store.Store that scheduling needs.
+type Companies interface {
+	DueCompanies(ctx context.Context, now time.Time, limit int) ([]store.Company, error)
+	ScheduleNext(ctx context.Context, id int64, next time.Time, tier string) error
+	RecordFailure(ctx context.Context, id int64, trigger string, started, now time.Time, syncErr error, next time.Time) (store.NotFoundStreak, error)
+	Deactivate(ctx context.Context, id int64, reason string) error
+}
+
+// Syncer is the part of syncer.Syncer that scheduling needs.
+type Syncer interface {
+	SyncCompany(ctx context.Context, c store.Company, trigger string) (store.SyncStats, error)
+}
+
 type Scheduler struct {
-	Store   *store.Store
-	Syncer  *syncer.Syncer
+	Store   Companies
+	Syncer  Syncer
 	Locker  *lock.Locker
 	Policy  Policy
 	Workers int
@@ -50,7 +62,17 @@ func (s *Scheduler) Run(ctx context.Context) {
 	defer ticker.Stop()
 	s.Log.Info("scheduler started", "workers", s.Workers, "tick", s.Tick.String())
 	for {
-		s.dispatch(ctx, work)
+		// After a break (the laptop was off) every company is due. Such a
+		// backlog is worked off batch after batch without waiting for ticks;
+		// the limit is then the request rate per host. Each company goes out
+		// once per tick at most, or one that cannot be synced now (Redis is
+		// down, say) would come straight back.
+		start, sent := time.Now(), map[int64]bool{}
+		for s.dispatch(ctx, work, sent) {
+		}
+		if len(sent) > s.batch() {
+			s.Log.Info("backlog dispatched", "companies", len(sent), "took", time.Since(start).Round(time.Second).String())
+		}
 		select {
 		case <-ctx.Done():
 			close(work)
@@ -69,15 +91,19 @@ type job struct {
 	probe bool
 }
 
-func (s *Scheduler) dispatch(ctx context.Context, work chan<- job) {
+func (s *Scheduler) batch() int { return s.Workers * 4 }
+
+// dispatch hands one batch of due companies to the workers, except those in
+// sent, and adds them to it. more means that others may be due as well.
+func (s *Scheduler) dispatch(ctx context.Context, work chan<- job, sent map[int64]bool) (more bool) {
 	probe := false
 	if s.Breaker != nil {
 		var ok bool
 		if ok, probe = s.Breaker.Permit(time.Now()); !ok {
-			return
+			return false
 		}
 	}
-	due, err := s.Store.DueCompanies(ctx, time.Now(), s.Workers*4)
+	due, err := s.Store.DueCompanies(ctx, time.Now(), s.batch())
 	if err != nil {
 		if ctx.Err() == nil {
 			s.Log.Error("load due companies", "err", err)
@@ -85,28 +111,31 @@ func (s *Scheduler) dispatch(ctx context.Context, work chan<- job) {
 		if probe {
 			s.Breaker.Abandon()
 		}
-		return
+		return false
 	}
 	for _, c := range due {
-		if !s.claim(c.ID) {
-			continue // still running from a previous tick
+		if sent[c.ID] || !s.claim(c.ID) {
+			continue // just handed out, or still running from a previous tick
 		}
 		select {
 		case work <- job{c: c, probe: probe}:
 			if probe {
-				return // one probe at a time
+				return false // one probe at a time
 			}
+			sent[c.ID] = true
+			more = len(due) == s.batch()
 		case <-ctx.Done():
 			s.release(c.ID)
 			if probe {
 				s.Breaker.Abandon()
 			}
-			return
+			return false
 		}
 	}
 	if probe {
 		s.Breaker.Abandon() // nothing was due
 	}
+	return more
 }
 
 func (s *Scheduler) claim(id int64) bool {

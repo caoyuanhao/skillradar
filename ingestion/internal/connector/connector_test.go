@@ -134,6 +134,34 @@ func TestAshby(t *testing.T) {
 	}
 }
 
+// Ashby has no single-job endpoint, so GetJob infers "gone" from the listing,
+// and a refresh closes the job on ErrNotFound at once. A board that is empty
+// or missing says nothing about one job and must not look like "gone".
+func TestAshbyGetJobNeedsAListingToCallAJobGone(t *testing.T) {
+	srv := serve(t, map[string]string{
+		"/acme":    ashbyList,
+		"/empty":   `{"apiVersion":"1","jobs":[]}`,
+		"/no-list": `{"apiVersion":"1"}`,
+	})
+	a := &Ashby{Client: testClient(), BaseURL: srv.URL}
+	for _, tc := range []struct {
+		name, board string
+		gone        bool
+	}{
+		{"other jobs are listed, this one is not", "acme", true},
+		{"the board lists nothing", "empty", false},
+		{"the response has no job list", "no-list", false},
+		{"the whole board is 404", "no-such-board", false},
+	} {
+		j, err := a.GetJob(context.Background(), tc.board, "u-9")
+		if err == nil {
+			t.Errorf("%s: got job %+v", tc.name, j)
+		} else if errors.Is(err, ErrNotFound) != tc.gone {
+			t.Errorf("%s: want gone=%v, got %v", tc.name, tc.gone, err)
+		}
+	}
+}
+
 func TestHTTPClientRetries(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

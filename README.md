@@ -115,7 +115,7 @@ Edit `.env` to change ports or credentials; every value has a default. All publi
 | `POST /v1/companies/{id}/sync` | Sync now (`409` if already running) |
 | `GET /v1/jobs?q=&status=&company_id=&limit=&offset=` | Search postings |
 | `GET /v1/jobs/{id}` · `/versions` | Current text · full version history |
-| `POST /v1/jobs/{id}/refresh` | Re-check one posting (a direct 404 closes it) |
+| `POST /v1/jobs/{id}/refresh` | Re-check one posting; a direct 404 closes it. Ashby has no single-job endpoint: there the posting closes only when the board lists others but not this one, and an empty or missing board is an error that changes nothing |
 
 **Growing the company list.** `go run ./cmd/discover` (in `ingestion/`) reads public internship / new-grad listings (SimplifyJobs, vanshb03), extracts Greenhouse / Lever / Ashby board tokens from the apply URLs, skips boards already in the seed file, checks every candidate against the live API (1 req/s per host) and writes the boards that currently have postings. The 2026-11-10 run checked 1,910 candidates and added 1,724 boards.
 

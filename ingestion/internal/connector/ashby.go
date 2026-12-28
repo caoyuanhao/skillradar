@@ -3,6 +3,7 @@ package connector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -79,10 +80,22 @@ func (a *Ashby) ListJobs(ctx context.Context, board string) ([]Job, error) {
 	return out, nil
 }
 
+// GetJob calls a job gone only when the board lists others but not this one.
+// A board that is empty or missing says nothing about a single job: a full
+// sync guards against such answers (diff.Options.EmptyGuard, several 404s in
+// a row), while a refresh closes the job at once, so they are other errors
+// here and closing is left to the scheduled syncs.
 func (a *Ashby) GetJob(ctx context.Context, board, id string) (*Job, error) {
 	jobs, err := a.ListJobs(ctx, board)
+	if errors.Is(err, ErrNotFound) {
+		// %v, not %w: the board is missing, which must not read as "job gone".
+		return nil, fmt.Errorf("job state unknown, the whole board is missing: %v", err)
+	}
 	if err != nil {
 		return nil, err
+	}
+	if len(jobs) == 0 {
+		return nil, errors.New("job state unknown, the board lists no jobs at all")
 	}
 	for i := range jobs {
 		if jobs[i].ExternalID == id {

@@ -29,7 +29,9 @@ type Connector interface {
 	ATS() string
 	// ListJobs returns every job currently listed on the board.
 	ListJobs(ctx context.Context, boardToken string) ([]Job, error)
-	// GetJob fetches one job; it returns ErrNotFound when the job is gone.
+	// GetJob fetches one job. ErrNotFound closes the job at once, so it is
+	// returned only when the ATS shows that this job is gone; an answer that
+	// leaves it open (e.g. an empty board) is any other error.
 	GetJob(ctx context.Context, boardToken, externalID string) (*Job, error)
 }
 

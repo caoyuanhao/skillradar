@@ -41,6 +41,28 @@ function Write-Log([string]$Message) {
     Add-Content -Path $logFile -Value $line -Encoding UTF8
 }
 
+# A dump on the database's own disk does not survive that disk failing.
+function Get-DiskNumber([string]$Path) {
+    try {
+        $letter = (Get-Item -LiteralPath $Path -ErrorAction Stop).PSDrive.Name
+        return (Get-Partition -DriveLetter $letter -ErrorAction Stop).DiskNumber
+    } catch { return $null }
+}
+function Get-DockerDataDir {
+    $settings = Join-Path $env:APPDATA 'Docker\settings-store.json'
+    if (Test-Path -LiteralPath $settings) {
+        $dir = (Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json).CustomWslDistroDir
+        if ($dir) { return $dir }
+    }
+    return Join-Path $env:LOCALAPPDATA 'Docker\wsl'
+}
+$dockerDir = Get-DockerDataDir
+$backupDisk = Get-DiskNumber $BackupDir
+$dockerDisk = Get-DiskNumber $dockerDir
+if ($null -ne $backupDisk -and $backupDisk -eq $dockerDisk) {
+    Write-Log "WARNING: $BackupDir is on the same physical disk ($backupDisk) as Docker's data ($dockerDir); one disk failure loses both"
+}
+
 $mount = "type=bind,source=$BackupDir,target=/backup"
 $started = Get-Date
 try {

@@ -222,7 +222,7 @@ The database is the only state that cannot be rebuilt (job version history accum
 
 | Script | What it does |
 |---|---|
-| `backup-db.ps1` | `pg_dump` (custom format, compressed) in a throw-away container of the same Postgres image, written to the backup folder (`-BackupDir`, else `SKILLRADAR_BACKUP_DIR`, else the path in the git-ignored `scripts/backup-dir.local`, else `skillradar-backups` next to the repo), verified with `pg_restore --list`, newest 7 kept, logged to `backup.log` |
+| `backup-db.ps1` | `pg_dump` (custom format, compressed) in a throw-away container of the same Postgres image, written to the backup folder (`-BackupDir`, else `SKILLRADAR_BACKUP_DIR`, else the path in the git-ignored `scripts/backup-dir.local`, else `skillradar-backups` next to the repo), verified with `pg_restore --list`, newest 7 kept, logged to `backup.log`; logs a warning when the folder is on the same physical disk as Docker's data |
 | `restore-db.ps1` | Restore drill: restores the newest dump into a scratch database, compares every table's row count with the live DB, drops the scratch DB. Overwriting the live DB needs `-Target skillradar -Force` |
 | `register-backup-task.ps1` | Registers a daily Windows scheduled task (03:30, catches up after sleep) and test-runs it; `-Remove` unregisters |
 

@@ -44,8 +44,11 @@ func (s *Store) SyncTaxonomy(ctx context.Context, tax *skills.Taxonomy) error {
 	}
 	b.Queue(`DELETE FROM skills.skills WHERE NOT (id = ANY($1))`, ids)
 	b.Queue(`DELETE FROM skills.categories WHERE NOT (id = ANY($1))`, catIDs)
+	// loaded_at is refreshed on every load: the newest row is the taxonomy in
+	// use, which the trends build compares the corpus against (switching back
+	// to an earlier taxonomy makes that one current again).
 	b.Queue(`INSERT INTO skills.taxonomy_versions (version, skill_count, loaded_at) VALUES ($1, $2, now())
-		ON CONFLICT (version) DO NOTHING`, tax.Version, len(tax.Skills))
+		ON CONFLICT (version) DO UPDATE SET loaded_at = now()`, tax.Version, len(tax.Skills))
 	if err := tx.SendBatch(ctx, b).Close(); err != nil {
 		return fmt.Errorf("sync taxonomy: %w", err)
 	}

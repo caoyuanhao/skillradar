@@ -6,7 +6,9 @@
 
 Idempotent: each week is deleted and rebuilt in one transaction. A periodic
 run keeps recent weeks fresh; when the taxonomy changed since the last run
-(the corpus was re-extracted), every week is rebuilt.
+(the corpus was re-extracted), every week is rebuilt. While a re-extraction
+is still running, the build waits so it never publishes a corpus that is
+half old taxonomy, half new.
 
 Counting unit is a role (company + normalized title); see the migration.
 """
@@ -26,6 +28,23 @@ from ..skill_discovery.run import REPO, load_dotenv
 # Minimum support for stored co-occurrence pairs and company stacks.
 MIN_PAIR_ROLES = 15
 MIN_COMPANY_ROLES = 3
+
+# The taxonomy the extractor loaded last, and how many profiles still carry
+# another one (a re-extraction in progress). Versions not yet extracted at
+# all are normal lag and do not count.
+TAXONOMY_SQL = """
+SELECT version, loaded_at FROM skills.taxonomy_versions ORDER BY loaded_at DESC LIMIT 1
+"""
+PENDING_SQL = """
+SELECT count(*) FROM (
+    SELECT 1 FROM skills.job_profiles WHERE taxonomy_version <> %(taxonomy)s LIMIT 10000
+) s
+"""
+# A re-extraction still unfinished after this long is treated as stuck:
+# trends built on mixed data beat trends that never refresh.
+STUCK_AFTER = timedelta(hours=24)
+# How soon a deferred build tries again in service mode.
+RETRY_DEFERRED = timedelta(minutes=10)
 
 # Roles for one week: the latest version of every job open at any time
 # during [start, end), collapsed to (company, normalized title).
@@ -236,6 +255,12 @@ def weeks_to_build(
     return [w for w in weeks if w in recent or (first_dirty is not None and w >= first_dirty)]
 
 
+def should_defer(pending: int, built_before: bool, loaded_at: datetime, now: datetime) -> bool:
+    """Wait for a re-extraction to finish, unless there is nothing to show
+    yet (first build) or it looks stuck."""
+    return pending > 0 and built_before and now - loaded_at < STUCK_AFTER
+
+
 def build_week(conn: psycopg.Connection, week: date, tracking_start: datetime) -> int:
     start, end = week_bounds(week)
     with conn.transaction():
@@ -254,23 +279,32 @@ def build_cohorts(conn: psycopg.Connection) -> None:
         run(conn, COHORT_SQL)
 
 
-def build_all(db: str, last_weeks: int, cohorts: bool) -> None:
+def build_all(db: str, last_weeks: int, cohorts: bool) -> bool:
     """One build. Rebuilds every week when the taxonomy changed since the
     last run (the corpus was re-extracted), otherwise the last N weeks plus
-    older weeks that changed since the previous run (see DIRTY_SQL)."""
+    older weeks that changed since the previous run (see DIRTY_SQL).
+    Returns False when it waited for a re-extraction instead of building."""
     t0 = time.monotonic()
     with psycopg.connect(db, autocommit=True) as conn:
         (tracking_start,) = conn.execute("SELECT min(first_seen_at) FROM ingestion.jobs").fetchone()
-        (taxonomy,) = conn.execute(
-            "SELECT taxonomy_version FROM skills.job_profiles"
-            " GROUP BY 1 ORDER BY count(*) DESC LIMIT 1"
-        ).fetchone()
+        taxonomy, loaded_at = conn.execute(TAXONOMY_SQL).fetchone()
+        (pending,) = conn.execute(PENDING_SQL, {"taxonomy": taxonomy}).fetchone()
         # since: when the previous run started, minus a margin for
         # transactions that were in flight while it read
         prev = conn.execute(
             "SELECT taxonomy, built_at - make_interval(secs => duration_ms / 1000.0)"
             " - interval '10 minutes' FROM skills.trend_runs ORDER BY id DESC LIMIT 1"
         ).fetchone()
+        if should_defer(pending, prev is not None, loaded_at, datetime.now(UTC)):
+            more = "+" if pending >= 10000 else ""
+            print(
+                f"re-extraction to taxonomy {taxonomy} in progress ({pending:,}{more} profiles"
+                " still on an older one); keeping the last build",
+                flush=True,
+            )
+            return False
+        if pending:
+            print(f"warning: {pending:,} profiles still on an older taxonomy", flush=True)
         first = monday(tracking_start.astimezone(UTC).date())
         current = monday(datetime.now(UTC).date())
         weeks = []
@@ -301,6 +335,7 @@ def build_all(db: str, last_weeks: int, cohorts: bool) -> None:
             (weeks, taxonomy, total, ms),
         )
     print(f"done in {ms / 1000:.1f}s", flush=True)
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -327,11 +362,13 @@ def main(argv: list[str] | None = None) -> int:
         build_all(db, args.weeks, not args.no_cohorts)
         return 0
     while True:
+        wait = args.every_hours * 3600
         try:
-            build_all(db, args.weeks, not args.no_cohorts)
+            if not build_all(db, args.weeks, not args.no_cohorts):
+                wait = min(wait, RETRY_DEFERRED.total_seconds())
         except psycopg.Error as e:  # keep the service alive; the next run retries
             print(f"build failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
-        time.sleep(args.every_hours * 3600)
+        time.sleep(wait)
 
 
 if __name__ == "__main__":

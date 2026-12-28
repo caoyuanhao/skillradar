@@ -119,3 +119,28 @@ skills:
 		t.Fatalf("rows of removed skills remain: %d", rows)
 	}
 }
+
+// The newest taxonomy_versions row is the taxonomy in use (the trends build
+// waits until every profile carries it), also after switching back.
+func TestCurrentTaxonomyIsTheLastLoaded(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	tax1, _ := skills.ParseTaxonomy([]byte(taxV1))
+	tax2, _ := skills.ParseTaxonomy([]byte(taxV1 + "  - {id: kubernetes, name: Kubernetes, cat: cloud}\n"))
+	current := func() string {
+		var v string
+		if err := s.Pool().QueryRow(ctx, `SELECT version FROM skills.taxonomy_versions
+			ORDER BY loaded_at DESC LIMIT 1`).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, tax := range []*skills.Taxonomy{tax1, tax2, tax1} {
+		if err := s.SyncTaxonomy(ctx, tax); err != nil {
+			t.Fatal(err)
+		}
+		if got := current(); got != tax.Version {
+			t.Fatalf("current = %s, want %s", got, tax.Version)
+		}
+	}
+}

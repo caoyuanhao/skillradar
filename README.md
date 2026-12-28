@@ -154,6 +154,7 @@ CLI: `ingestion migrate`, `ingestion seed data/companies.csv`. Main settings (en
 - **Co-occurrence** – skill pairs over open tech roles with lift, PMI and conditional probabilities.
 - **Company stacks** and a **published-month cross-section**, labeled as survivorship-biased (closed postings before tracking are missing).
 - **Growth** ranks skills by the OLS slope of weekly share and refuses to rank until 4 full weeks exist.
+- **Incremental and consistent** – each run rebuilds the last 2 weeks plus any older week whose data changed since the previous run (late closings, re-extracted postings), and every week after a taxonomy change. While a re-extraction is still running the build waits (retrying every 10 min, for at most a day) so the trends never mix two taxonomies.
 
 APIs: analytics `GET /v1/trends/{meta,skills,skills/{id},growth,network,companies,companies/{id}}`; core-api exposes the same as **GraphQL** (`/graphql`, GraphiQL at `/graphiql`) with Redis caching of analytics responses (2.0 s → 0.26 s on a repeated query). The **dashboard** (`web`, React + TanStack Query + Recharts + d3-force) has a skills ranking with family / level / cohort filters, a skill page (weekly series, breakdowns, companions, hiring companies), a co-occurrence network and company stacks.
 

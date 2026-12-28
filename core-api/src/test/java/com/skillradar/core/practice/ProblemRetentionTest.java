@@ -27,11 +27,12 @@ class ProblemRetentionTest extends IntegrationTest {
 
     private String slug;
 
+    /** Without a topic: it stays published, and must never be picked for another test's exam or plan. */
     private long problem() {
         slug = "keep-" + UUID.randomUUID().toString().substring(0, 8);
         long id = jdbc.sql("""
                         INSERT INTO practice.problems (slug, title, difficulty, tags, origin, status)
-                        VALUES (?, 'Retention test', 'easy', '{bit-manipulation}', 'manual', 'published') RETURNING id""")
+                        VALUES (?, 'Retention test', 'easy', '{}', 'manual', 'published') RETURNING id""")
                 .param(slug).query(Long.class).single();
         jdbc.sql("INSERT INTO practice.test_cases (problem_id, ordinal, input, expected, is_sample) VALUES (?, 1, '1', '1', true)")
                 .param(id).update();

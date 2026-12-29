@@ -4,8 +4,10 @@
 export function errorHint(error: unknown): string | null {
   // fetch() rejects with a TypeError when the server cannot be reached at all
   if (error instanceof TypeError) return "Can't reach the server. Check your connection and try again."
-  const status = (error as { status?: unknown } | null)?.status
-  if (typeof status === 'number' && status >= 500) return 'The server had a problem. Try again in a moment.'
+  const { status, body } = (error ?? {}) as { status?: unknown; body?: { detail?: unknown } | null }
+  // A server that explains itself also says what to do, which can be the opposite.
+  const explained = typeof body?.detail === 'string'
+  if (typeof status === 'number' && status >= 500 && !explained) return 'The server had a problem. Try again in a moment.'
   return null
 }
 

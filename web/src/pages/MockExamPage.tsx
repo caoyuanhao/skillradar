@@ -82,7 +82,7 @@ function ActiveExam({ exam, fetchedAt }: { exam: Exam; fetchedAt: number }) {
                 Finish exam…
               </button>
             )}
-            {finish.isError && <ErrorBox error={finish.error} />}
+            {finish.isError && <ErrorBox title="Not finished." error={finish.error} />}
           </Card>
         </aside>
       </div>
@@ -240,7 +240,7 @@ function StartForm() {
       >
         Start
       </button>
-      {start.isError && <ErrorBox error={start.error} />}
+      {start.isError && <ErrorBox title="Not started." error={start.error} />}
     </Card>
   )
 }

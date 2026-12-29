@@ -242,7 +242,7 @@ function ReportForm({ initialCompany }: { initialCompany: string }) {
             Saved. It now counts in {add.data.company}'s profile and in your plan.
           </p>
         )}
-        {add.isError && <ErrorBox error={add.error} />}
+        {add.isError && <ErrorBox title="Not saved." error={add.error} />}
       </form>
     </Card>
   )
@@ -277,7 +277,7 @@ function MyReports() {
           </li>
         ))}
       </ul>
-      {remove.isError && <ErrorBox error={remove.error} />}
+      {remove.isError && <ErrorBox title="Not deleted." error={remove.error} />}
     </Card>
   )
 }

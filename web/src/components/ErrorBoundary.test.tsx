@@ -33,5 +33,6 @@ describe('errorHint', () => {
     expect(errorHint(new TypeError('Failed to fetch'))).toMatch(/reach the server/)
     expect(errorHint(Object.assign(new Error('x'), { status: 502 }))).toMatch(/server had a problem/)
     expect(errorHint(Object.assign(new Error('x'), { status: 404 }))).toBeNull()
+    expect(errorHint(Object.assign(new Error('x'), { status: 502, body: { detail: 'start a new one' } }))).toBeNull()
   })
 })

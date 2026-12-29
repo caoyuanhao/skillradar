@@ -10,12 +10,13 @@ export function Loading({ what }: { what: string }) {
   )
 }
 
-export function ErrorBox({ error }: { error: unknown }) {
+/** title: what failed, when it was something the user did rather than a part of the page. */
+export function ErrorBox({ error, title = 'Could not load this.' }: { error: unknown; title?: string }) {
   const msg = error instanceof Error ? error.message : String(error)
   const hint = errorHint(error)
   return (
     <div className="card error-box" role="alert">
-      <strong>Could not load this.</strong>
+      <strong>{title}</strong>
       <p className="small">{msg}</p>
       {hint && <p className="small muted">{hint}</p>}
     </div>

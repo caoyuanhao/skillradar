@@ -60,13 +60,17 @@ function Nav() {
         </NavLink>
       ))}
       <span className="grow" />
-      {status === 'signed-in' &&
-        MINE.map(([to, label]) => (
-          <NavLink key={to} to={to} end>
-            {label}
-          </NavLink>
-        ))}
-      {status === 'signed-in' && <NotificationBell />}
+      {status === 'signed-in' && (
+        // One group, so that without room for all of it, it takes a line of its own.
+        <div className="mine">
+          {MINE.map(([to, label]) => (
+            <NavLink key={to} to={to} end={to === '/me'}>
+              {label}
+            </NavLink>
+          ))}
+          <NotificationBell />
+        </div>
+      )}
       {status === 'signed-out' && <NavLink to="/login">Sign in</NavLink>}
     </nav>
   )

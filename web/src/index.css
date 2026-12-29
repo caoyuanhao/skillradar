@@ -1275,3 +1275,86 @@ textarea.code-editor {
 .exam-banner {
   margin-bottom: 16px;
 }
+
+/* mock interviews */
+
+/* The time left stays in view however long the conversation gets. */
+.clock-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 0;
+  background: var(--bg);
+}
+
+.talk {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.talk li {
+  max-width: 85%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.talk li.candidate {
+  align-self: flex-end;
+  background: var(--bg);
+}
+
+.talk li p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.thinking {
+  margin-top: 14px;
+}
+
+.answer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+  scroll-margin-bottom: 16px;
+}
+
+.answer textarea {
+  min-height: 140px;
+}
+
+.answer textarea:read-only {
+  opacity: 0.5;
+}
+
+.theme-choice {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
+  gap: 4px 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.theme-choice legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.theme-choice label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.theme-choice input {
+  width: auto;
+  margin: 0;
+}

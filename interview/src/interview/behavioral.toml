@@ -1,0 +1,233 @@
+# Behavioral questions for mock interviews, written for this project.
+#
+# look_for goes to the interviewer only: what a follow-up can dig into when the
+# answer leaves it out. Ids are stored with finished interviews, so a question
+# keeps its id for good; give a reworded question a new one.
+
+[[themes]]
+id = "ownership"
+name = "Ownership"
+
+[[themes.questions]]
+id = "ownership-unasked"
+text = "Tell me about a time you noticed a problem that nobody had been asked to fix, and you took it on."
+look_for = "how they noticed it, why they stepped in, what they did themselves, whether the fix lasted"
+
+[[themes.questions]]
+id = "ownership-finish"
+text = "Describe a piece of work that you carried from the first idea all the way to people using it."
+look_for = "their own part at each stage, decisions they made, what was hard near the end, how they know people used it"
+
+[[themes.questions]]
+id = "ownership-further"
+text = "Tell me about a time you could have stopped at good enough, but decided to go further."
+look_for = "why more was worth it, what it cost, what difference it made, whether they would do it again"
+
+[[themes]]
+id = "teamwork"
+name = "Working with others"
+
+[[themes.questions]]
+id = "teamwork-behind"
+text = "Tell me about a time a teammate was falling behind. What did you do?"
+look_for = "how they found out the cause, what they offered, how the work was shared, the effect on the person and the project"
+
+[[themes.questions]]
+id = "teamwork-style"
+text = "Describe a project where you worked closely with someone whose way of working was very different from yours."
+look_for = "a concrete example of the difference, what they adapted, what the other person adapted, how the work turned out"
+
+[[themes.questions]]
+id = "teamwork-depend"
+text = "Tell me about a time your work depended on another person or team that had other priorities."
+look_for = "how they made their case, what they did while waiting, what was agreed, what they would do earlier next time"
+
+[[themes]]
+id = "conflict"
+name = "Disagreements"
+
+[[themes.questions]]
+id = "conflict-technical"
+text = "Tell me about a technical disagreement you had with a teammate. How was it settled?"
+look_for = "both positions stated fairly, the evidence used, how the decision was made, the relationship afterwards"
+
+[[themes.questions]]
+id = "conflict-senior"
+text = "Describe a time you disagreed with a decision made by someone more senior, such as a manager or a professor."
+look_for = "how and when they raised it, what they did once the decision was final, the outcome"
+
+[[themes.questions]]
+id = "conflict-wrong"
+text = "Tell me about a time you argued for something and later found out that you were wrong."
+look_for = "what changed their mind, how they told the others, what they do differently now"
+
+[[themes]]
+id = "failure"
+name = "Mistakes and setbacks"
+
+[[themes.questions]]
+id = "failure-mistake"
+text = "Tell me about a mistake you made that affected other people."
+look_for = "whether they own it, how soon they told others, how it was repaired, what now prevents it"
+
+[[themes.questions]]
+id = "failure-project"
+text = "Describe a project that didn't turn out the way you had hoped."
+look_for = "their own part in it, signs they saw or missed, what they saved, what they took into later work"
+
+[[themes.questions]]
+id = "failure-bug"
+text = "Tell me about the hardest bug you have had to track down."
+look_for = "how they narrowed it down, dead ends, how they proved the cause, what keeps it from coming back"
+
+[[themes]]
+id = "learning"
+name = "Learning quickly"
+
+[[themes.questions]]
+id = "learning-new"
+text = "Tell me about a time you had to become productive with an unfamiliar technology in a short time."
+look_for = "how they chose what to learn first, how they checked their understanding, what they delivered and when"
+
+[[themes.questions]]
+id = "learning-depth"
+text = "Describe something technical that you taught yourself because you wanted to understand it properly."
+look_for = "why it mattered to them, how deep they went, a detail that surprised them, where they have used it since"
+
+[[themes.questions]]
+id = "learning-better"
+text = "Tell me about a time you found out that the way you had been doing something wasn't the best way."
+look_for = "how they found out, what they changed, how they know that it is better, whether others changed too"
+
+[[themes]]
+id = "ambiguity"
+name = "Unclear requirements"
+
+[[themes.questions]]
+id = "ambiguity-vague"
+text = "Tell me about a time you had to start working while the requirements were still unclear."
+look_for = "what was unclear, whom they asked, assumptions they made and checked, how close the first version was"
+
+[[themes.questions]]
+id = "ambiguity-change"
+text = "Describe a project where the goal changed after you had already started."
+look_for = "how they learned of the change, what they kept and dropped, how they reset expectations, the result"
+
+[[themes.questions]]
+id = "ambiguity-decision"
+text = "Tell me about a decision you had to make without all the information you wanted."
+look_for = "the options, what they knew and didn't, how they limited the risk, how the decision held up"
+
+[[themes]]
+id = "pressure"
+name = "Deadlines and priorities"
+
+[[themes.questions]]
+id = "pressure-deadline"
+text = "Tell me about a time you realized that you might miss a deadline."
+look_for = "when they realized, whom they told and when, what they cut or moved, whether the deadline was met"
+
+[[themes.questions]]
+id = "pressure-competing"
+text = "Describe a period when you had more to do than you could finish. How did you decide what came first?"
+look_for = "the actual competing tasks, the criteria, what they dropped or handed over, the consequences"
+
+[[themes.questions]]
+id = "pressure-shortcut"
+text = "Tell me about a time you deliberately took a shortcut. How did you decide that it was acceptable?"
+look_for = "the trade-off, who knew about it, whether it was cleaned up later, what it cost in the end"
+
+[[themes]]
+id = "impact"
+name = "Results"
+
+[[themes.questions]]
+id = "impact-proud"
+text = "Which piece of work are you most proud of, and why?"
+look_for = "their own contribution, what made it difficult, who benefited, evidence of the result"
+
+[[themes.questions]]
+id = "impact-better"
+text = "Tell me about a time you made something measurably better: faster, cheaper, or easier to use."
+look_for = "how it was measured before and after, how they found the cause, alternatives they rejected"
+
+[[themes.questions]]
+id = "impact-simple"
+text = "Describe a time when a simple solution worked better than a complicated one."
+look_for = "what the complicated option was, why they chose the simple one, how it held up, any limits it had"
+
+[[themes]]
+id = "feedback"
+name = "Feedback"
+
+[[themes.questions]]
+id = "feedback-critical"
+text = "Tell me about the most useful critical feedback you have received."
+look_for = "what was said, their first reaction, what they changed, how they know that it worked"
+
+[[themes.questions]]
+id = "feedback-give"
+text = "Describe a time you had to give someone feedback that was hard to hear."
+look_for = "how they prepared, what they said, how the person reacted, what happened afterwards"
+
+[[themes.questions]]
+id = "feedback-review"
+text = "Tell me about a code review or a project review that changed how you work."
+look_for = "the specific point raised, whether they agreed at first, the habit that changed, an example since then"
+
+[[themes]]
+id = "leadership"
+name = "Leading without a title"
+
+[[themes.questions]]
+id = "leadership-group"
+text = "Tell me about a time you led a group without being its official leader."
+look_for = "why they took the lead, how the others responded, decisions they made, the group's result"
+
+[[themes.questions]]
+id = "leadership-persuade"
+text = "Describe a time you persuaded others to change direction."
+look_for = "what they saw that others didn't, how they made the case, the objections, how it worked out"
+
+[[themes.questions]]
+id = "leadership-divide"
+text = "Tell me about a time you had to divide up work among several people."
+look_for = "how they matched people and tasks, how they tracked progress, what went wrong, what they'd change"
+
+[[themes]]
+id = "communication"
+name = "Explaining things"
+
+[[themes.questions]]
+id = "communication-plain"
+text = "Tell me about a time you had to explain something technical to someone without a technical background."
+look_for = "why it mattered to that person, how they explained it, how they checked it was understood, what it led to"
+
+[[themes.questions]]
+id = "communication-mixup"
+text = "Describe a misunderstanding on a project. How did it come up, and how did you clear it up?"
+look_for = "their own part in it, how it was discovered, the cost, what they did to avoid the next one"
+
+[[themes.questions]]
+id = "communication-written"
+text = "Tell me about a document, a design or a message you wrote that made a real difference."
+look_for = "who it was for, what was unclear before, how they shaped it, what people did because of it"
+
+[[themes]]
+id = "users"
+name = "Users and customers"
+
+[[themes.questions]]
+id = "users-changed"
+text = "Tell me about a time you changed something you had built because of what its users told you."
+look_for = "how they heard it, how they judged whether it was one user or many, what they changed, the reaction"
+
+[[themes.questions]]
+id = "users-need"
+text = "Describe a time you found out that what users needed was different from what they had asked for."
+look_for = "how they found out, how they raised it, what was built in the end, how they know that it helped"
+
+[[themes.questions]]
+id = "users-unhappy"
+text = "Tell me about a time you dealt with an unhappy user, customer or client."
+look_for = "what was wrong, how they listened, what they promised and delivered, the relationship afterwards"

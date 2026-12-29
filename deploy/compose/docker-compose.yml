@@ -121,6 +121,11 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       ANALYTICS_URL: http://analytics:8000
       EXTRACTOR_URL: http://skill-extractor:8083
+      INTERVIEW_URL: http://interview:8000
+      # What the interviewer's model may cost, in USD.
+      INTERVIEW_MAX_USD_PER_SESSION: ${INTERVIEW_MAX_USD_PER_SESSION:-1.50}
+      INTERVIEW_MAX_USD_PER_USER_DAY: ${INTERVIEW_MAX_USD_PER_USER_DAY:-3}
+      INTERVIEW_MAX_USD_PER_MONTH: ${INTERVIEW_MAX_USD_PER_MONTH:-20}
       # Base64 HMAC key for access tokens; unset = random per start (dev).
       AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-}
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75

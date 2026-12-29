@@ -101,6 +101,17 @@ public class AccountController {
                 + " FROM practice.mock_exams e WHERE e.user_id = ? ORDER BY e.started_at", u));
         out.put("oaReports", rows("SELECT id, company, taken_on, platform, minutes, questions::text AS questions,"
                 + " created_at FROM practice.oa_reports WHERE user_id = ? ORDER BY taken_on, id", u));
+        out.put("interviewConsent", rows("SELECT version, accepted_at FROM interview.consents WHERE user_id = ?", u));
+        out.put("mockInterviews", rows("SELECT id, kind, minutes, questions, started_at, ends_at, finished_at"
+                + " FROM interview.mock_sessions WHERE user_id = ? ORDER BY started_at", u));
+        // The interviewer's notes join the export when the interview is over.
+        out.put("mockInterviewTurns", rows("SELECT t.session_id, t.seq, t.answer, t.answered_at, t.action,"
+                + " CASE WHEN s.finished_at IS NOT NULL THEN t.reason END AS reason, t.say, t.scripted, t.created_at"
+                + " FROM interview.mock_turns t JOIN interview.mock_sessions s ON s.id = t.session_id"
+                + " WHERE s.user_id = ? ORDER BY t.session_id, t.seq", u));
+        out.put("interviewModelCalls", rows("SELECT at, session_id, model, outcome, input_tokens, cache_read_tokens,"
+                + " cache_write_tokens, output_tokens, cost_usd, latency_ms FROM interview.model_calls"
+                + " WHERE user_id = ? ORDER BY at, id", u));
         out.put("notifications", rows("SELECT id, type, reason, job_id, company, title, version, created_at, read_at"
                 + " FROM core.notifications WHERE user_id = ? ORDER BY created_at", u));
         return ResponseEntity.ok()
@@ -111,7 +122,8 @@ public class AccountController {
 
     /**
      * Deletes the account. Résumé files are removed from object storage first;
-     * then the user row, which cascades to every other table in core.
+     * then the user row, which cascades to every other table. Only what the
+     * user's interviews cost remains, without the user (interview.model_calls).
      */
     @DeleteMapping
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody DeleteRequest req) {

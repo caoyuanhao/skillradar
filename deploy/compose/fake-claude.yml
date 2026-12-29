@@ -1,0 +1,22 @@
+# Mock interviews without a key and without spending anything: the interviewer
+# talks to the scripted stand-in for the Claude API that the tests use. From the
+# repository root:
+#
+#   docker compose --env-file .env -f deploy/compose/docker-compose.yml \
+#     -f deploy/compose/fake-claude.yml --profile apps up -d interview
+#
+# To go back, run the same command without this file and add --remove-orphans.
+services:
+  fake-claude:
+    image: python:3.12-slim
+    profiles: [apps]
+    command: [python, -u, /fake_api.py, "9123", 0.0.0.0]
+    volumes: ["../../interview/tests/fake_api.py:/fake_api.py:ro"]
+    init: true
+    mem_limit: 64m
+
+  interview:
+    environment:
+      ANTHROPIC_BASE_URL: http://fake-claude:9123
+      ANTHROPIC_API_KEY: fake
+    depends_on: [fake-claude]

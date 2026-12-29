@@ -35,8 +35,8 @@ spring:
       max-file-size: 5MB
       max-request-size: 6MB
   flyway:
-    # core-api owns the "core" and "practice" schemas; ingestion migrates its own.
-    schemas: core,practice
+    # core-api owns the "core", "practice" and "interview" schemas; ingestion migrates its own.
+    schemas: core,practice,interview
     default-schema: core
     create-schemas: true
     table: flyway_schema_history
@@ -74,6 +74,12 @@ skillradar:
   # Skill detection in free text (skill-extractor's POST /v1/extract).
   extractor:
     url: ${EXTRACTOR_URL:http://localhost:8083}
+  # The interviewer of mock interviews, and what its model may cost (USD).
+  interview:
+    url: ${INTERVIEW_URL:http://localhost:8002}
+    max-usd-per-session: ${INTERVIEW_MAX_USD_PER_SESSION:1.50}
+    max-usd-per-user-day: ${INTERVIEW_MAX_USD_PER_USER_DAY:3}
+    max-usd-per-month: ${INTERVIEW_MAX_USD_PER_MONTH:20}
   # Private objects (résumés). SeaweedFS locally; any S3-compatible store.
   storage:
     endpoint: ${S3_ENDPOINT:http://localhost:8333}

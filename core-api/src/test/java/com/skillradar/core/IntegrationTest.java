@@ -25,6 +25,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import com.jayway.jsonpath.JsonPath;
+import com.skillradar.core.interview.InterviewStub;
 
 /**
  * Base for end-to-end tests: real Postgres (Flyway, plus a stub of the
@@ -109,6 +110,7 @@ public abstract class IntegrationTest {
     @DynamicPropertySource
     static void storage(DynamicPropertyRegistry r) {
         r.add("skillradar.storage.endpoint", () -> "http://127.0.0.1:" + s3.getMappedPort(8333));
+        r.add("skillradar.interview.url", InterviewStub::url);
     }
 
     @Autowired

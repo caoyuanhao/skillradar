@@ -3,28 +3,19 @@ import { useEffect } from 'react'
 import { Link } from 'react-router'
 import { type Exam, useActiveExam } from '../api/practice'
 import { useAuth } from '../auth/AuthContext'
-import { clock } from '../lib/format'
-import { useNow } from '../lib/useNow'
+import { useTimeLeft } from '../lib/useNow'
+import { Clock } from './Clock'
 
-/**
- * Time left in an exam. Counts from the server's remaining seconds as of when
- * the exam was fetched (not from endsAt), so a wrong local clock doesn't
- * matter; refetches the exams when it reaches zero.
- */
+/** Time left in an exam; refetches the exams when it reaches zero. */
 export function ExamClock({ exam, fetchedAt }: { exam: Exam; fetchedAt: number }) {
   const qc = useQueryClient()
   const active = exam.status === 'active'
-  const now = useNow(1000, active)
-  const left = active ? Math.max(0, exam.remainingSeconds - (now - fetchedAt) / 1000) : 0
+  const left = useTimeLeft(exam.remainingSeconds, fetchedAt, active)
   const over = active && left <= 0
   useEffect(() => {
     if (over) void qc.invalidateQueries({ queryKey: ['me', 'exam'] })
   }, [over, qc])
-  return (
-    <span className={`exam-clock${left < 300 ? ' low' : ''}`} role="timer" aria-label="Time left">
-      {clock(left)}
-    </span>
-  )
+  return <Clock left={left} />
 }
 
 /** On a problem page: a strip when the problem is part of the exam in progress. */

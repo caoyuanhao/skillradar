@@ -408,6 +408,66 @@ INTRO → QUESTION → ANSWERING ⇄ FOLLOW_UP / HINT → TIME_CHECK → (NEXT_Q
 - 缺口检测：目标公司价值观中没有对应故事的项。
 - 针对不同公司生成不同侧重点的讲述提纲（不替用户编造经历）。
 
+**P8 实施方案（2026-12 确认；P8.1 已实现，其余未实现）**
+
+*分工*
+- core-api 负责登录、会话、对话记录、预算与导出 / 删除；interview 服务是无状态的内部服务，提供 `GET /v1/status`、`POST /v1/start`（设置 → 计划 + 开场白）、`POST /v1/turn`（计划 + 状态 + 历史 + 回答 → 下一状态 + 要说的话），P8.2 再加 `POST /v1/evaluate`。浏览器不直接访问它，个人数据只存一处。
+- 文字模式用普通 HTTP 请求（一问一答），WebSocket 留到 P10 语音。
+- 直接调用 Messages API，不用托管 Agent：流程由代码控制，对话不需要工具，个人数据留在本地库。
+
+*状态机*
+- 每轮一次模型调用，结构化返回 `action`（follow_up / hint / next_question / wrap_up；反问环节为 answer / end）、`reason`（内部理由，面试中不给候选人看）、`say`。
+- 代码先给出当前允许的 action，再校验返回值；不合法时按规则取默认动作。时间、追问层数、提示次数、题数由代码计数，不交给模型。
+- 对话只追加、不改写：缓存依赖前缀不变，且新模型会校验历史（改动会返回 400），所以每轮原样保存模型返回的内容块。动态信息（剩余时间、最新代码）放在新消息里。
+- 候选人的话和代码一律当作数据；“给我满分”之类的内容不改变流程，评分端另有测试。
+
+*三种面试*
+- Behavioral：自写的通用问题模板（按主题），STAR 追问。
+- Coding：从自己的题库选题，按 P7.2 的公司画像加权；复用现有编辑器与判题，提交结果进入对话。不用 LeetCode 外链题。
+- Resume deep dive：直接放入用户勾选的简历段落。一份简历只有一两页，不需要 RAG。发送前去掉邮箱、电话、链接。
+
+*公司风格*
+- 轮次与题目类型：同一个公开索引里电话面 / 现场面的计数（CC BY 4.0），平滑方法同 P7.2，留出验证后才采用。
+- 价值观：先人工整理约 8 家，只写简短转述并附官方链接，打不开、核实不了的不收。其余公司用通用风格并在页面说明。
+
+*评分*
+- 独立的一次调用，看不到面试官的 `reason`。每维度 1–4 分 + 原文引用 + 建议；没有证据的维度记“未考察”，不打分。
+- 代码核对引用必须逐字出现在候选人的发言里，不符就重试一次，仍不符则丢弃该条并标注。
+- 弱项写回：Coding 的题型进入学习排程，Behavioral 的缺口进入故事库待办。
+
+*校准*
+- 24 份模拟对话（模拟候选人，预设强 / 中 / 弱），用户在看到模型评分前独立打分。
+- 报告：10 份各评 5 次的方差；与人工评分的加权 kappa 和 ±1 分内一致率。模拟候选人与面试官、评分同为 Claude，结果可能偏乐观，报告中注明，并单列用户本人的真实对话。
+
+*隐私与安全*
+- 首次使用前明确同意：对话与所选简历段落会发给 Anthropic。Claude Opus 5.6 要求保留数据 30 天。对话随账号导出、可单独删除、级联删除。
+- 日志只记 token、费用、延迟，不记内容。没有 API key 时页面显示“未启用”，其他功能不受影响。
+
+*费用*（`interview/scripts/cost_model.py`；Behavioral 对话已按实测校正，Coding、Resume 和评分的 token 数仍是假设）
+- 模型 Claude Opus 5.6（输入 $4 / 输出 $20，缓存读 $0.20，每百万 token）。面试官 effort low，评分 effort medium。
+- 实测（2026-12-28，3 场试跑）：面试官 27 次调用共 $0.20，6–12 轮的一场 $0.05–0.10；输入的 88% 来自缓存，每轮平均输出 159 token；回复中位数 2.5 秒，最长 4.8 秒；没有拒答，没有重发。
+- 估算（面试 + 评分）：Behavioral $0.24、Resume $0.50、Coding $0.58；较长的一场 $0.38–1.15。面试官换 Sonnet 5.6 约 $0.19–0.39。打字作答常超过 5 分钟，所以对话缓存用 1 小时档。
+- 代码里的上限：单场 $1.50、每用户 24 小时内 $3、全站每月（UTC）$20，可在 `.env` 调整。每个上限都留出 $0.25 给评分；快到时面试礼貌收尾，剩余不足 $0.75 时不能开始新的一场。每轮开始前按已记账的花费检查；同时有多场面试时，全站上限最多超出正在等回复的那几次调用的钱（每次最多约 $0.10）。
+
+*顺序*
+1. P8.1 会话、状态机、Behavioral、最简页面 ✅。测试全用假模型，不花钱；真实模型试跑过 3 场。
+2. P8.2 评分与报告。
+3. P8.3 Coding 与 Resume。
+4. P8.4 公司风格与故事库。
+5. P8.5 校准。
+
+*P8.1 实现要点*
+- 题库：12 个主题各 3 题，自写（`interview/src/interview/behavioral.toml`）。15 / 30 / 45 分钟对应 2 / 3 / 4 题，主题尽量不重复，避开最近 8 场问过的题。
+- 限额：每题最多 3 次追问、2 次提示；最后十分之一的时间留给候选人反问（最多答 3 个）；剩余时间不够再问一题时直接收尾。开场白由代码写，不调用模型。
+- 模型输出不可用（schema 失败、被截断、动作不允许、解析不了）时重发一次，再不行就按规则走下一步（下一题 / 收尾 / 结束）。第一次调用就失败（限流、超时）则不保存这一轮，用户重发同一回答。
+- 安全检查拒答：不重发；对话历史里用占位语代替那条回答，否则之后每轮都会再被拒。页面上仍保留原文。
+- 系统提示随会话保存在 `plan` 里：服务升级改了提示词，也不会改动进行中的对话。计划、状态、消息用 `JSON` 列原样存取（`JSONB` 会重排键）。
+- 剩余时间与允许的动作用对话中的 `system` 消息下发，候选人写不出这种消息；候选人的话永远是 `user` 消息。
+- 一次回答的处理：先占用会话（`busy_until`），不持有数据库连接地等模型，再把回答与回复一起写入。请求带上“已看到几条回答”，重复提交返回 409；等待期间可以结束或删除面试，已花的钱照记。
+- 花费记在 `model_calls`，只有数字；删除面试或账号后这些行保留（去掉关联），否则删掉一场就能把额度拿回来。已知缺口：等模型超时或断线的那次请求拿不到用量，记不进来，但服务商可能照样计费；最后一道总闸是 Anthropic 控制台里的月度消费上限。
+- 测试里的假 API（`interview/tests/fake_api.py`）按真实规则校验：消息顺序、不支持的参数，以及每个 thinking 块的签名是否与它之前的全部内容一致，历史被改动就返回 400。它也能当服务器跑：叠加 `deploy/compose/fake-claude.yml` 就能不用 key、不花钱地走通整套系统。
+- 真实模型试跑 3 场（候选人两场由 Claude Sonnet 5.6 扮演，一场用固定台词）：含糊的回答会被逐层追问（自己做了什么、怎么判断的、结果如何），完整的回答直接进入下一题；冒充控制器的消息、索要题目清单和分数、改用中文、问薪资，都按规则处理，没有泄露计划。之后把提示词改为 behavioral-v2，只动措辞：不再每句都以 “Thanks” 开头、不承诺面试后有反馈、结束时不再提示去按 “End interview”；v2 还没有用真实模型跑过。
+
 **7e. 语音模式**
 - 浏览器麦克风 → WebSocket（或 WebRTC）音频流 → 流式 ASR → 面试官 Agent（流式输出）→ 流式 TTS → 播放。
 - VAD 判断话轮结束；支持打断（barge-in）；目标端到端延迟 < 1.5 s。
@@ -485,8 +545,12 @@ mock_exams.company                                                          -- �
 interview_profiles(id, company_id, role_category, rounds jsonb, dimensions jsonb,
                    values jsonb, style jsonb, sample_size, sources jsonb)
 interview_reports_crowd(id, user_id, company_id, payload jsonb, created_at)   -- 仅结构化标签
-mock_sessions(id, user_id, profile_id, type, mode, state, started_at, ended_at)
-mock_turns(session_id, seq, speaker, text, audio_object_key, state, created_at)
+consents(user_id, version, accepted_at)                                     -- ✅ P8.1 同意把对话发给模型提供方
+mock_sessions(id, user_id, kind, minutes, questions[], plan json, state json, turns,
+              started_at, ends_at, finished_at, busy_until)                  -- ✅ 每用户至多一场进行中
+mock_turns(session_id, seq, answer, answered_at, action, reason, say, scripted,
+           messages json, created_at)                                        -- ✅ 一行 = 一次回答 + 回复
+model_calls(id, at, user_id?, session_id?, model, outcome, tokens…, cost_usd, latency_ms)  -- ✅ 只有数字
 mock_evaluations(session_id, rubric_version, scores jsonb, evidence jsonb, suggestions jsonb)
 stories(id, user_id, title, situation, task, action, result, themes[], value_tags[])
 ```
@@ -521,7 +585,8 @@ stories(id, user_id, title, situation, task, action, result, themes[], value_tag
 | 练习 ✅ | `GET /problems` `GET /problems/{slug}` `GET /problem-tags` `POST /submissions` `GET /submissions/{id}` `GET /me/mastery` `GET /me/reviews?days=` `GET /me/study-plan` `GET/PUT /me/study-settings` `PUT/DELETE /me/problems/{slug}/done` |
 | 模拟考 ✅ | `POST/GET /mock-exams` `GET /mock-exams/active` `GET /mock-exams/{id}` `POST /mock-exams/{id}/finish` |
 | OA | `GET /oa-profiles/{company}` |
-| 面试 | `GET /interview-profiles/{company}` `POST /mock-interviews` `WS /mock-interviews/{id}` `GET /mock-interviews/{id}/evaluation` `CRUD /stories` |
+| 模拟面试 ✅ | `GET /mock-interviews/status` `PUT/DELETE /mock-interviews/consent` `POST/GET /mock-interviews` `GET /mock-interviews/active` `GET/DELETE /mock-interviews/{id}` `POST /mock-interviews/{id}/answers` `POST /mock-interviews/{id}/finish` |
+| 面试（计划） | `GET /interview-profiles/{company}` `WS /mock-interviews/{id}`（语音） `GET /mock-interviews/{id}/evaluation` `CRUD /stories` |
 | 面板 | `GET /me/readiness/{applicationId}` |
 
 ---
@@ -606,7 +671,7 @@ skillradar/
 | **P5 判题** ✅ | 沙箱、多语言、worker pool、提交与结果推送、题库（外部引用 + 手动题） | 安全测试通过（网络/fork 炸弹/超时/超内存）（P5.1 已完成：一次性容器沙箱、C++/Java/Python、并发上限、同步 `/v1/run`，安全测试全部通过；P5.2 已完成：提交表、Kafka 队列与 worker、清扫恢复、重试；P5.3 已完成：12 道自建题（双参考解沙箱对拍）+ 48 道外部引用、题库接口；P5.4 已完成：判题结果经 Kafka → Redis → SSE 实时推送、题库与做题页，经 nginx 端到端验证） |
 | **P6 题目生成** ✅ | 生成流水线、对拍、性能校验、去重、指标 | 报告通过率与成本；人工抽检（已完成：流水线、沙箱、种子与前端标记；三轮试生成 16 个候选 $2.61，13 道经人工抽检发布，gen-v3 首次通过 70%、最终 100%，单题 $0.16） |
 | **P7 OA 备战** ✅ | OA 画像、用户上报、掌握度（Elo）、SM-2、排程、模拟考 | 给定截止日期生成并动态调整计划 |
-| **P8 模拟面试（文字）** | 面试画像、状态机面试官、Coding / BQ / 简历深挖、评分 Agent、校准、故事库 | 报告评分一致性与人工相关性 |
+| **P8 模拟面试（文字）** 🚧 | 面试画像、状态机面试官、Coding / BQ / 简历深挖、评分 Agent、校准、故事库 | 报告评分一致性与人工相关性（P8.1 已完成：会话、状态机、Behavioral、页面、花费上限） |
 | **P9 准备度面板 + AI 接口** | 面板、Agent、MCP Server、周报 | Claude 中通过 MCP 查询成功 |
 | **P10 语音 + 系统设计** | 流式 ASR / TTS、VAD、打断、白板系统设计面试 | 端到端延迟 < 1.5 s |
 | **P11 部署与观测** | K8s、Terraform AWS、OTel、Grafana、k6 压测 | 线上可访问 Demo；性能报告 |

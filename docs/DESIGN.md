@@ -290,7 +290,7 @@ type Connector interface {
 
 **实现情况（P5.1 沙箱，2026-12）**：
 - judge 通过自写的最小 Docker Engine API 客户端（create / attach / start / kill / inspect / remove）为每次提交创建一次性容器；所有安全参数集中在 `sandbox.containerConfig`：无网络、只读根文件系统、`/box` tmpfs（可执行）、`/tmp` noexec、uid 65534、`cap-drop ALL`、`no-new-privileges`、默认 seccomp、内存（无 swap）/ pids 64 / 1 CPU / nofile 256。
-- 容器内 `sandbox-runner` 为 PID 1：经 `exec` 子命令先设 rlimit 再 exec 用户程序；墙钟超时杀进程组；输出上限；rusage 取 CPU 时间与峰值 RSS；读取 cgroup `memory.events` 的 oom_kill 判 MLE；每个用例后 `kill(-1)` 并回收，杜绝残留进程影响下一个用例。
+- 容器内 `sandbox-runner` 为 PID 1：经 `exec` 子命令先设 rlimit 再 exec 用户程序；墙钟超时杀进程组；输出上限；rusage 取 CPU 时间与峰值 RSS；读取 cgroup `memory.events` 的 oom_kill 判 MLE；每个用例后 `kill(-1)` 并回收，杜绝残留进程影响下一个用例。`RLIMIT_CORE` 设为 1 而不是 0：内核把崩溃转储交给程序处理时（WSL、systemd）会忽略 0，每次崩溃或 CPU 超时都会在宿主机上留下最大约 1 GB 的转储文件。
 - **期望输出不进入沙箱**：runner 只回传程序输出，比对在沙箱外进行（tokens / lines / exact / float）。runner 与用户程序同 uid，若把答案放进容器，程序可能通过 /proc 读取。
 - 语言：C++（g++ 14，GNU++20）、Java（OpenJDK 25，CDS 加速启动，`-Xmx` 限堆）、Python 3.13（先做语法检查，语法错误判 CE）。时限以 C++ 为基准，Java 2× + 0.5 s、Python 5×。
 - 判定：AC / WA / TLE / MLE / OLE / RE / CE / SE；默认遇到首个失败用例即停止（杀容器）；单元测试题例外，见下。

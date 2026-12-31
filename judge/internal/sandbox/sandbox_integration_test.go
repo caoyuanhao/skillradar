@@ -103,7 +103,8 @@ func TestIntegrationVerdicts(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			res := run(t, j, Request{Language: c.lang, Source: c.src, Tests: sumTests})
+			// None of these is about time: a busy machine gets plenty.
+			res := run(t, j, Request{Language: c.lang, Source: c.src, Tests: sumTests, TimeLimitMillis: 3000})
 			expect(t, res, c.want)
 			if c.want == CE && res.CompileOutput == "" {
 				t.Fatal("compile error without compiler output")
@@ -358,12 +359,13 @@ except PermissionError:
 
 func TestSecurityPrivileges(t *testing.T) {
 	j := newJudge(t)
-	src := `import os
+	src := `import os, resource
 status = dict(l.split(":\t", 1) for l in open("/proc/self/status").read().splitlines() if ":\t" in l)
 print(os.getuid(), os.getgid(), status["CapEff"].strip(), status["CapBnd"].strip(), status["NoNewPrivs"].strip(), status["Seccomp"].strip())
+print("core dumps", *resource.getrlimit(resource.RLIMIT_CORE)) # 1 turns them off even where they go to a program
 `
 	res := run(t, j, Request{Language: "python", Source: src,
-		Tests: []TestCase{{"", "65534 65534 0000000000000000 0000000000000000 1 2"}}})
+		Tests: []TestCase{{"", "65534 65534 0000000000000000 0000000000000000 1 2\ncore dumps 1 1"}}})
 	expect(t, res, AC)
 }
 

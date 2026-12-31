@@ -377,7 +377,10 @@ func launch(args []string) {
 	set(syscall.RLIMIT_FSIZE, nums[1], nums[1])
 	set(syscall.RLIMIT_STACK, nums[2], nums[2])
 	set(syscall.RLIMIT_NOFILE, nums[3], nums[3])
-	set(syscall.RLIMIT_CORE, 0, 0)
+	// 1, not 0: a kernel that pipes core dumps to a program, as WSL's does,
+	// ignores the limit unless it is 1. WSL would write up to 1 GB to the host
+	// for every program that crashes or runs out of CPU time.
+	set(syscall.RLIMIT_CORE, 1, 1)
 
 	argv := args[5:]
 	path, err := exec.LookPath(argv[0])

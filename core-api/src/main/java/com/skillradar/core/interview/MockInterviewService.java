@@ -38,7 +38,7 @@ public class MockInterviewService {
     private static final Logger log = LoggerFactory.getLogger(MockInterviewService.class);
 
     /** Of the consent text on the page. Raise it with any change to what is sent, kept or shared. */
-    public static final int CONSENT_VERSION = 1;
+    public static final int CONSENT_VERSION = 2;
     public static final int MAX_ANSWER = 6000;
     static final Set<String> LEVELS = Set.of("intern", "new_grad", "mid", "senior");
     /** Interviews whose questions the next one avoids. */
@@ -87,7 +87,7 @@ public class MockInterviewService {
 
     public record Summary(
             long id, String kind, String status, int minutes, int questions, int turns, Instant startedAt,
-            Instant finishedAt) {}
+            Instant finishedAt, /* has a report */ boolean scored) {}
 
     /** The last answer may come a little after the planned end; the interviewer then closes. */
     private static final String FINISHED_AT =
@@ -132,7 +132,7 @@ public class MockInterviewService {
                 .params(userId, version).update();
     }
 
-    /** Takes consent back; an interview in progress ends, and nothing more is sent. */
+    /** Takes consent back; an interview in progress ends. Only a scoring already under way goes on. */
     public void withdraw(long userId) {
         tx.executeWithoutResult(t -> {
             db.sql("DELETE FROM interview.consents WHERE user_id = ?").param(userId).update();
@@ -141,7 +141,7 @@ public class MockInterviewService {
         });
     }
 
-    private boolean consented(long userId) {
+    boolean consented(long userId) {
         return db.sql("SELECT EXISTS (SELECT 1 FROM interview.consents WHERE user_id = ? AND version = ?)")
                 .params(userId, CONSENT_VERSION).query(Boolean.class).single();
     }
@@ -226,12 +226,7 @@ public class MockInterviewService {
         Instant answeredAt = Instant.now();
         Turn turn;
         try {
-            String history = db.sql("""
-                            SELECT json_agg(m.value ORDER BY t.seq, m.ordinality)::text
-                            FROM interview.mock_turns t, json_array_elements(t.messages) WITH ORDINALITY m
-                            WHERE t.session_id = ?""")
-                    .param(id).query(String.class).single();
-            turn = interviewer.turn(claim.plan(), claim.state(), history, said, claim.secondsLeft(),
+            turn = interviewer.turn(claim.plan(), claim.state(), history(id), said, claim.secondsLeft(),
                     budget(userId, id));
         } catch (RuntimeException e) {
             db.sql("UPDATE interview.mock_sessions SET busy_until = NULL WHERE id = ? AND turns = ?")
@@ -243,6 +238,15 @@ public class MockInterviewService {
             throw new Conflict("this interview has ended");
         }
         return get(userId, id).orElseThrow(NotFound::new);
+    }
+
+    /** The conversation as the model knows it: a JSON array of messages. */
+    String history(long id) {
+        return db.sql("""
+                        SELECT json_agg(m.value ORDER BY t.seq, m.ordinality)::text
+                        FROM interview.mock_turns t, json_array_elements(t.messages) WITH ORDINALITY m
+                        WHERE t.session_id = ?""")
+                .param(id).query(String.class).single();
     }
 
     /** Why an answer could not be claimed. */
@@ -266,22 +270,29 @@ public class MockInterviewService {
         if (open) {
             insertTurn(id, turns + 1, said, answeredAt, turn);
         }
-        for (Call c : turn.calls()) {
-            // The subqueries give NULL for an interview or a user that is gone.
-            db.sql("""
-                            INSERT INTO interview.model_calls (user_id, session_id, model, outcome, input_tokens,
-                                cache_read_tokens, cache_write_tokens, output_tokens, cost_usd, latency_ms)
-                            VALUES ((SELECT id FROM core.users WHERE id = ?),
-                                    (SELECT id FROM interview.mock_sessions WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?)""")
-                    .params(userId, id, c.model(), c.outcome(), c.inputTokens(), c.cacheReadTokens(),
-                            c.cacheWriteTokens(), c.outputTokens(), c.costUsd(), c.latencyMs())
-                    .update();
-        }
+        record(userId, id, "interview", turn.calls());
         if (turn.scripted()) {
             log.warn("interview {}: turn {} was scripted ({})", id, turns + 1,
                     turn.calls().stream().map(Call::outcome).toList());
         }
         return open;
+    }
+
+    /** purpose: interview or scoring. */
+    void record(long userId, long id, String purpose, List<Call> calls) {
+        for (Call c : calls) {
+            // The subqueries give NULL for an interview or a user that is gone.
+            db.sql("""
+                            INSERT INTO interview.model_calls (user_id, session_id, purpose, model, outcome,
+                                input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, cost_usd,
+                                latency_ms)
+                            VALUES ((SELECT id FROM core.users WHERE id = ?),
+                                    (SELECT id FROM interview.mock_sessions WHERE id = ?),
+                                    ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                    .params(userId, id, purpose, c.model(), c.outcome(), c.inputTokens(), c.cacheReadTokens(),
+                            c.cacheWriteTokens(), c.outputTokens(), c.costUsd(), c.latencyMs())
+                    .update();
+        }
     }
 
     private void insertTurn(long session, int seq, String answer, Instant answeredAt, Turn t) {
@@ -355,7 +366,9 @@ public class MockInterviewService {
     public List<Summary> list(long userId, int limit) {
         return db.sql("""
                         SELECT s.id, s.kind, s.minutes, cardinality(s.questions) AS questions, s.turns, s.started_at,
-                               %s AS finished_at
+                               %s AS finished_at,
+                               EXISTS (SELECT 1 FROM interview.mock_evaluations e
+                                       WHERE e.session_id = s.id AND e.status = 'done') AS scored
                         FROM interview.mock_sessions s WHERE s.user_id = ?
                         ORDER BY s.started_at DESC, s.id DESC LIMIT ?""".formatted(FINISHED_AT))
                 .params(userId, Math.clamp(limit, 1, 100))
@@ -363,12 +376,12 @@ public class MockInterviewService {
                     Instant finished = instant(rs.getTimestamp("finished_at"));
                     return new Summary(rs.getLong("id"), rs.getString("kind"), finished == null ? "active" : "finished",
                             rs.getInt("minutes"), rs.getInt("questions"), rs.getInt("turns"),
-                            instant(rs.getTimestamp("started_at")), finished);
+                            instant(rs.getTimestamp("started_at")), finished, rs.getBoolean("scored"));
                 })
                 .list();
     }
 
-    private static Instant instant(Timestamp t) {
+    static Instant instant(Timestamp t) {
         return t == null ? null : t.toInstant();
     }
 
@@ -399,9 +412,13 @@ public class MockInterviewService {
 
     /** What the interviewer may still spend on this interview; at nearly nothing it wraps up. */
     private double budget(long userId, long id) {
+        return Math.max(0, left(userId, id) - SCORING_RESERVE_USD);
+    }
+
+    /** What is left of the tightest limit; can be negative. */
+    double left(long userId, long id) {
         Spent s = spent(userId, id);
-        double left = Math.min(limits.maxUsdPerSession() - s.session(),
+        return Math.min(limits.maxUsdPerSession() - s.session(),
                 Math.min(limits.maxUsdPerUserDay() - s.day(), limits.maxUsdPerMonth() - s.month()));
-        return Math.max(0, left - SCORING_RESERVE_USD);
     }
 }

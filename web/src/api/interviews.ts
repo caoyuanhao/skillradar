@@ -37,6 +37,8 @@ export interface InterviewSummary {
   turns: number
   startedAt: string
   finishedAt: string | null
+  /** Has a report. */
+  scored: boolean
 }
 
 export interface Interview extends InterviewSummary {
@@ -48,6 +50,33 @@ export interface Interview extends InterviewSummary {
   /** An answer is with the interviewer. */
   busy: boolean
   messages: InterviewMessage[]
+}
+
+export interface ReportDimension {
+  id: string
+  name: string
+  /** not_assessed: it didn't come up. unsupported: scored, but no passage in the answers backs the score. */
+  status: 'scored' | 'not_assessed' | 'unsupported'
+  /** 1 to 4, only when scored. */
+  score: number | null
+  comment: string
+  /** The candidate's own words; turn is the number of the answer, from 1. */
+  evidence: { quote: string; turn: number }[]
+  suggestion: string
+}
+
+export interface InterviewReport {
+  /** Of the rubric. */
+  version: string
+  summary: string
+  dimensions: ReportDimension[]
+  questions: { question: number; text: string; feedback: string }[]
+}
+
+export interface Evaluation {
+  status: 'none' | 'running' | 'done' | 'failed'
+  report: InterviewReport | null
+  finishedAt: string | null
 }
 
 export function useInterviewStatus() {
@@ -68,7 +97,26 @@ export function useInterview(id: number) {
 }
 
 export function useInterviews() {
-  return useQuery({ queryKey: LIST, queryFn: () => apiJson<InterviewSummary[]>(BASE) })
+  // Always read again: a report may have been finished in the meantime.
+  return useQuery({ queryKey: LIST, queryFn: () => apiJson<InterviewSummary[]>(BASE), refetchOnMount: 'always' })
+}
+
+/** The report on a finished interview. Polls while it is being written. */
+export function useEvaluation(id: number) {
+  return useQuery({
+    queryKey: [...ALL, id, 'evaluation'],
+    queryFn: () => apiJson<Evaluation>(`${BASE}/${id}/evaluation`),
+    refetchInterval: (q) => (q.state.data?.status === 'running' ? 2000 : false),
+  })
+}
+
+/** Starts the scoring, which goes on in the background. */
+export function useEvaluate(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiJson<Evaluation>(`${BASE}/${id}/evaluation`, { method: 'POST' }),
+    onSuccess: (e) => qc.setQueryData([...ALL, id, 'evaluation'], e),
+  })
 }
 
 /** After a change, everything about interviews is read again. */

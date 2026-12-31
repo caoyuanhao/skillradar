@@ -1314,6 +1314,43 @@ textarea.code-editor {
   white-space: pre-wrap;
 }
 
+/* Reached from a quote in the report. */
+.talk li:target {
+  border-color: var(--accent);
+}
+
+.report p {
+  margin: 0 0 8px;
+}
+
+.report h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.dimensions {
+  list-style: none;
+  margin: 16px 0;
+  padding: 0;
+}
+
+.dimensions li {
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+
+.report blockquote {
+  margin: 0 0 8px;
+  padding-left: 12px;
+  border-left: 3px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.by-question {
+  margin: 0 0 16px;
+  padding-left: 24px;
+}
+
 .thinking {
   margin-top: 14px;
 }

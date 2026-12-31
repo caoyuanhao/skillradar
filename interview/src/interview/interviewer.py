@@ -31,7 +31,9 @@ WITHHELD = "(This answer was withheld by an automated safety check.)"
 class Call(Usage):
     """One model call for the spending record: numbers only, no content."""
 
-    outcome: str  # ok | refusal | max_tokens | schema_enforcement_failed | bad_action | unreadable
+    # ok | refusal | max_tokens | schema_enforcement_failed | unreadable |
+    # bad_action (interviewer) | misquoted (scoring)
+    outcome: str
 
 
 class Turn(BaseModel):
@@ -122,7 +124,7 @@ async def turn(
                     reply = await model.reply(plan.system, [*history, said, note], prompt.SCHEMA)
                     outcome, decided = _check(reply, options)
                     calls.append(Call(**reply.usage.model_dump(), outcome=outcome))
-                    _log(calls[-1])
+                    log_call(calls[-1])
                     if decided:
                         action, reason, say = decided
                         return Turn(
@@ -160,7 +162,7 @@ async def turn(
     )
 
 
-def _log(c: Call) -> None:
+def log_call(c: Call) -> None:
     log.info(
         "model call: %s %s, %d in + %d cached + %d written, %d out, $%.4f, %d ms",
         c.model,

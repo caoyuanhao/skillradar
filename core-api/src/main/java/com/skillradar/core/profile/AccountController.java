@@ -109,7 +109,10 @@ public class AccountController {
                 + " CASE WHEN s.finished_at IS NOT NULL THEN t.reason END AS reason, t.say, t.scripted, t.created_at"
                 + " FROM interview.mock_turns t JOIN interview.mock_sessions s ON s.id = t.session_id"
                 + " WHERE s.user_id = ? ORDER BY t.session_id, t.seq", u));
-        out.put("interviewModelCalls", rows("SELECT at, session_id, model, outcome, input_tokens, cache_read_tokens,"
+        out.put("mockEvaluations", rows("SELECT e.session_id, e.status, e.rubric_version, e.report::text AS report,"
+                + " e.started_at, e.finished_at FROM interview.mock_evaluations e"
+                + " JOIN interview.mock_sessions s ON s.id = e.session_id WHERE s.user_id = ? ORDER BY e.session_id", u));
+        out.put("interviewModelCalls", rows("SELECT at, session_id, purpose, model, outcome, input_tokens, cache_read_tokens,"
                 + " cache_write_tokens, output_tokens, cost_usd, latency_ms FROM interview.model_calls"
                 + " WHERE user_id = ? ORDER BY at, id", u));
         out.put("notifications", rows("SELECT id, type, reason, job_id, company, title, version, created_at, read_at"

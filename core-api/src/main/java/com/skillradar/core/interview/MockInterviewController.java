@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.skillradar.core.interview.MockEvaluationService.Evaluation;
 import com.skillradar.core.interview.MockInterviewService.Session;
 import com.skillradar.core.interview.MockInterviewService.Status;
 import com.skillradar.core.interview.MockInterviewService.Summary;
@@ -36,9 +37,11 @@ public class MockInterviewController {
     public record ConsentBody(int version) {}
 
     private final MockInterviewService interviews;
+    private final MockEvaluationService evaluations;
 
-    public MockInterviewController(MockInterviewService interviews) {
+    public MockInterviewController(MockInterviewService interviews, MockEvaluationService evaluations) {
         this.interviews = interviews;
+        this.evaluations = evaluations;
     }
 
     private static long uid(Jwt jwt) {
@@ -101,6 +104,18 @@ public class MockInterviewController {
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
         interviews.delete(uid(jwt), id);
         return ResponseEntity.noContent().build();
+    }
+
+    /** The report, or how far it is. */
+    @GetMapping("/{id}/evaluation")
+    public Evaluation evaluation(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
+        return evaluations.get(uid(jwt), id);
+    }
+
+    /** Has a finished interview scored, in the background; ask for the result above. */
+    @PostMapping("/{id}/evaluation")
+    public ResponseEntity<Evaluation> evaluate(@AuthenticationPrincipal Jwt jwt, @PathVariable long id) {
+        return ResponseEntity.accepted().body(evaluations.start(uid(jwt), id));
     }
 
     private static ProblemDetail problem(HttpStatus status, RuntimeException e) {

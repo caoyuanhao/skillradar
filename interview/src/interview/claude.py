@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import anthropic
@@ -31,6 +32,19 @@ PRICES = {
     "claude-opus-4-8": (5.0, 25.0, 0.50, 6.25, 10.0),
 }
 DEAREST = max(PRICES.values())
+
+
+@dataclass(frozen=True)
+class Profile:
+    """How one kind of call is made."""
+
+    effort: str | None = None  # None: the client's
+    max_tokens: int = MAX_TOKENS
+    timeout: float = 40.0  # seconds, per attempt
+    cached: bool = True  # worth it only for a conversation that goes on
+
+
+TURN = Profile()
 
 
 class Usage(BaseModel):
@@ -63,7 +77,11 @@ class ModelRejected(Exception):
 
 class Model(Protocol):
     async def reply(
-        self, system: list[str], messages: list[dict[str, Any]], schema: dict[str, object]
+        self,
+        system: list[str],
+        messages: list[dict[str, Any]],
+        schema: dict[str, object],
+        profile: Profile = TURN,
     ) -> Reply: ...
 
 
@@ -113,31 +131,36 @@ class Claude:
         self.effort = effort
         self._client = anthropic.AsyncAnthropic(
             api_key=api_key,
-            timeout=anthropic.Timeout(40.0, connect=5.0),
             max_retries=2,
             http_client=http_client,
         )
 
     async def reply(
-        self, system: list[str], messages: list[dict[str, Any]], schema: dict[str, object]
+        self,
+        system: list[str],
+        messages: list[dict[str, Any]],
+        schema: dict[str, object],
+        profile: Profile = TURN,
     ) -> Reply:
-        # The first block is the same in every interview: its own cache entry.
         blocks: list[dict[str, Any]] = [{"type": "text", "text": text} for text in system]
-        blocks[0]["cache_control"] = CACHE
+        if profile.cached:
+            # The first block is the same in every interview: its own cache entry.
+            blocks[0]["cache_control"] = CACHE
         started = time.monotonic()
         try:
             message = await self._client.beta.messages.create(
                 model=self.model,
-                max_tokens=MAX_TOKENS,
+                max_tokens=profile.max_tokens,
                 system=blocks,
                 messages=messages,
                 output_config={
-                    "effort": self.effort,
+                    "effort": profile.effort or self.effort,
                     "format": {"type": "json_schema", "schema": schema},
                 },
-                cache_control=CACHE,
+                cache_control=CACHE if profile.cached else anthropic.omit,
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
+                timeout=anthropic.Timeout(profile.timeout, connect=5.0),
             )
         except (
             anthropic.BadRequestError,

@@ -89,9 +89,9 @@ class MockInterviewFlowTest extends IntegrationTest {
 
     private void spend(String tok, double usd) {
         jdbc.sql("""
-                        INSERT INTO interview.model_calls (user_id, model, outcome, input_tokens, cache_read_tokens,
+                        INSERT INTO interview.model_calls (user_id, purpose, model, outcome, input_tokens, cache_read_tokens,
                             cache_write_tokens, output_tokens, cost_usd, latency_ms)
-                        VALUES (?, 'test', 'ok', 0, 0, 0, 0, ?, 0)""")
+                        VALUES (?, 'interview', 'test', 'ok', 0, 0, 0, 0, ?, 0)""")
                 .params(userId(tok), usd).update();
     }
 
@@ -354,7 +354,8 @@ class MockInterviewFlowTest extends IntegrationTest {
         export = call(token, get("/api/v1/me/export"));
         assertThat((String) read(export, "$.mockInterviewTurns[1].reason")).isEqualTo("SECRET note");
         assertThat((List<String>) read(export, "$.mockInterviews[0].questions")).hasSize(3);
-        assertThat((Integer) read(export, "$.interviewConsent[0].version")).isEqualTo(1);
+        assertThat((Integer) read(export, "$.interviewConsent[0].version"))
+                .isEqualTo(MockInterviewService.CONSENT_VERSION);
         assertThat((List<?>) read(export, "$.interviewModelCalls")).hasSize(1);
 
         assertThat(status(call(token, delete("/api/v1/me"), "{\"password\": \"correct horse battery\"}"))).isEqualTo(204);
@@ -364,6 +365,188 @@ class MockInterviewFlowTest extends IntegrationTest {
                 .query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("SELECT count(*) FROM interview.model_calls WHERE user_id IS NULL AND session_id IS NULL")
                 .query(Integer.class).single()).isEqualTo(1);
+    }
+
+    private MvcResult evaluate(String tok, int id) throws Exception {
+        return call(tok, post(BASE + "/" + id + "/evaluation"));
+    }
+
+    private MvcResult evaluation(String tok, int id) throws Exception {
+        return call(tok, get(BASE + "/" + id + "/evaluation"));
+    }
+
+    /** Waits until scoring is over, one way or the other. */
+    private MvcResult scored(int id) throws Exception {
+        for (int i = 0; i < 100; i++) {
+            MvcResult r = evaluation(token, id);
+            if (!"running".equals(read(r, "$.status"))) {
+                return r;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("still running");
+    }
+
+    private int finished() throws Exception {
+        int id = start(token);
+        answer(token, id, 0, "My story");
+        call(token, post(BASE + "/" + id + "/finish"));
+        return id;
+    }
+
+    @Test
+    void aFinishedInterviewIsScoredOnce() throws Exception {
+        int id = start(token);
+        assertThat((String) read(evaluation(token, id), "$.status")).isEqualTo("none");
+        answer(token, id, 0, "My story");
+        assertThat(status(evaluate(token, id))).isEqualTo(409); // not finished
+        call(token, post(BASE + "/" + id + "/finish"));
+
+        CountDownLatch scoring = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        InterviewStub.onEvaluate = r -> {
+            scoring.countDown();
+            await(go);
+            return r;
+        };
+        MvcResult r = evaluate(token, id);
+        assertThat(status(r)).isEqualTo(202);
+        assertThat((String) read(r, "$.status")).isEqualTo("running");
+        assertThat(scoring.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isZero();
+        assertThat((String) read(evaluate(token, id), "$.status")).isEqualTo("running"); // pressed twice
+        go.countDown();
+
+        r = scored(id);
+        assertThat((String) read(r, "$.status")).isEqualTo("done");
+        assertThat((Integer) read(r, "$.report.dimensions[0].score")).isEqualTo(3);
+        assertThat((String) read(evaluate(token, id), "$.report.summary")).isEqualTo("Clear.");
+        assertThat(InterviewStub.bodies("/v1/evaluate")).hasSize(1);
+        String sent = InterviewStub.bodies("/v1/evaluate").getFirst();
+        assertThat((List<?>) JsonPath.read(sent, "$.history")).hasSize(4);
+        assertThat((List<?>) JsonPath.read(sent, "$.plan.questions")).hasSize(3);
+        // The reserve is there to be spent now.
+        assertThat(JsonPath.<Number>read(sent, "$.budget_usd").doubleValue()).isEqualTo(1.47, within(1e-6));
+        assertThat((List<Boolean>) read(call(token, get(BASE)), "$[*].scored")).containsExactly(true);
+
+        MvcResult export = call(token, get("/api/v1/me/export"));
+        assertThat((String) read(export, "$.mockEvaluations[0].rubric_version")).isEqualTo("test-rubric");
+        assertThat((List<String>) read(export, "$.interviewModelCalls[*].purpose")).containsExactly("interview", "scoring");
+        String other = signUp();
+        assertThat(status(evaluation(other, id))).isEqualTo(404);
+        assertThat(status(evaluate(other, id))).isEqualTo(404);
+    }
+
+    @Test
+    void scoringCanFailAndBeTriedAgain() throws Exception {
+        int id = finished();
+        InterviewStub.onEvaluate = r -> new Reply(503, "{}");
+        evaluate(token, id);
+        assertThat((String) read(scored(id), "$.status")).isEqualTo("failed");
+        InterviewStub.onEvaluate = r -> InterviewStub.evaluation("null", "refusal"); // paid, but useless
+        evaluate(token, id);
+        assertThat((String) read(scored(id), "$.status")).isEqualTo("failed");
+        assertThat(jdbc.sql("SELECT sum(cost_usd)::float8 FROM interview.model_calls WHERE purpose = 'scoring'")
+                .query(Double.class).single()).isEqualTo(0.10, within(1e-9));
+
+        // Left behind by a process that died.
+        jdbc.sql("UPDATE interview.mock_evaluations SET status = 'running', finished_at = NULL WHERE session_id = ?")
+                .param(id).update();
+        assertThat((String) read(evaluate(token, id), "$.status")).isEqualTo("running");
+        assertThat(InterviewStub.bodies("/v1/evaluate")).hasSize(2);
+        jdbc.sql("UPDATE interview.mock_evaluations SET started_at = now() - interval '5 minutes' WHERE session_id = ?")
+                .param(id).update();
+        assertThat((String) read(evaluation(token, id), "$.status")).isEqualTo("failed");
+        InterviewStub.onEvaluate = r -> r;
+        evaluate(token, id);
+        assertThat((String) read(scored(id), "$.status")).isEqualTo("done");
+    }
+
+    @Test
+    void scoringNeedsAnAnswerConsentAndMoney() throws Exception {
+        int empty = start(token);
+        call(token, post(BASE + "/" + empty + "/finish"));
+        MvcResult r = evaluate(token, empty);
+        assertThat(status(r)).isEqualTo(409);
+        assertThat((String) read(r, "$.detail")).contains("nothing to score");
+
+        int id = finished();
+        call(token, delete(BASE + "/consent"));
+        assertThat(status(evaluate(token, id))).isEqualTo(403);
+        consent(token, MockInterviewService.CONSENT_VERSION);
+        spend(token, 2.80); // of $3 a day
+        assertThat(status(evaluate(token, id))).isEqualTo(429);
+        assertThat(InterviewStub.bodies("/v1/evaluate")).isEmpty();
+        assertThat((String) read(evaluation(token, id), "$.status")).isEqualTo("none");
+    }
+
+    @Test
+    void interviewsAreScoredOneAtATime() throws Exception {
+        int first = finished();
+        int second = finished();
+        CountDownLatch scoring = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        InterviewStub.onEvaluate = r -> {
+            scoring.countDown();
+            await(go);
+            return r;
+        };
+        evaluate(token, first);
+        assertThat(scoring.await(10, TimeUnit.SECONDS)).isTrue();
+        MvcResult r = evaluate(token, second);
+        assertThat(status(r)).isEqualTo(409);
+        assertThat((String) read(r, "$.detail")).contains("another of your interviews");
+        assertThat((String) read(evaluation(token, second), "$.status")).isEqualTo("none");
+        go.countDown();
+        assertThat((String) read(scored(first), "$.status")).isEqualTo("done");
+        assertThat(status(evaluate(token, second))).isEqualTo(202);
+        assertThat((String) read(scored(second), "$.status")).isEqualTo("done");
+    }
+
+    /** Each request alone would find enough money left. */
+    @Test
+    void askingForManyReportsAtOnceStartsOne() throws Exception {
+        List<Integer> ids = List.of(finished(), finished(), finished(), finished());
+        CountDownLatch go = new CountDownLatch(1);
+        InterviewStub.onEvaluate = r -> {
+            await(go);
+            return r;
+        };
+        List<CompletableFuture<MvcResult>> asked =
+                ids.stream().map(id -> inBackground(() -> evaluate(token, id))).toList();
+        List<Integer> statuses = asked.stream().map(f -> status(f.join())).sorted().toList();
+        go.countDown();
+        assertThat(statuses).containsExactly(202, 409, 409, 409);
+        for (int id : ids) {
+            scored(id);
+        }
+        assertThat(InterviewStub.bodies("/v1/evaluate")).hasSize(1);
+    }
+
+    @Test
+    void anInterviewCanBeDeletedWhileItIsScored() throws Exception {
+        int id = finished();
+        CountDownLatch scoring = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        InterviewStub.onEvaluate = r -> {
+            scoring.countDown();
+            await(go);
+            return r;
+        };
+        evaluate(token, id);
+        assertThat(scoring.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(status(call(token, delete(BASE + "/" + id)))).isEqualTo(204);
+        go.countDown();
+        for (int i = 0; i < 100 && scoringCalls() == 0; i++) {
+            Thread.sleep(50);
+        }
+        assertThat(scoringCalls()).isEqualTo(1); // paid for
+        assertThat(status(evaluation(token, id))).isEqualTo(404);
+    }
+
+    private int scoringCalls() {
+        return jdbc.sql("SELECT count(*) FROM interview.model_calls WHERE purpose = 'scoring' AND session_id IS NULL")
+                .query(Integer.class).single();
     }
 
     private interface Request {

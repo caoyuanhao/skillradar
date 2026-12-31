@@ -2,12 +2,16 @@ import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, 
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   type Interview,
+  type InterviewReport,
   type InterviewStatus,
   MAX_ANSWER,
+  type ReportDimension,
   useActiveInterview,
   useAgree,
   useAnswer,
   useDeleteInterview,
+  useEvaluate,
+  useEvaluation,
   useFinishInterview,
   useInterview,
   useInterviewStatus,
@@ -72,9 +76,9 @@ function useDraft(key: string): [string, (text: string) => void] {
   ]
 }
 
-function Said({ from, children }: { from: 'interviewer' | 'candidate'; children: ReactNode }) {
+function Said({ from, id, children }: { from: 'interviewer' | 'candidate'; id?: string; children: ReactNode }) {
   return (
-    <li className={from}>
+    <li className={from} id={id}>
       <span className="small muted">{from === 'interviewer' ? 'Interviewer' : 'You'}</span>
       <p>{children}</p>
     </li>
@@ -82,10 +86,12 @@ function Said({ from, children }: { from: 'interviewer' | 'candidate'; children:
 }
 
 function Conversation({ s, sending }: { s: Interview; sending?: string }) {
+  // The report links to answers by number.
+  const answerId = (i: number) => `answer-${s.messages.slice(0, i + 1).filter((m) => m.from === 'candidate').length}`
   return (
     <ol className="talk" aria-label="Conversation" aria-live="polite">
       {s.messages.map((m, i) => (
-        <Said key={i} from={m.from}>
+        <Said key={i} from={m.from} id={m.from === 'candidate' ? answerId(i) : undefined}>
           {m.text}
         </Said>
       ))}
@@ -222,8 +228,8 @@ function Consent({ version }: { version: number }) {
           Your answers and the interview's settings are sent to Anthropic, which normally keeps them for 30 days.
         </li>
         <li>
-          SkillRadar stores the conversation in your account until you delete the interview or the account. It is part
-          of your data export.
+          SkillRadar stores the conversation, and the report if you ask for one, in your account until you delete the
+          interview or the account. Both are part of your data export.
         </li>
         <li>Leave out other people's names and anything an employer would consider confidential.</li>
       </ul>
@@ -281,8 +287,7 @@ function StartForm({ status }: { status: InterviewStatus }) {
       </fieldset>
       <p className="small muted">
         An AI interviewer asks about things you have done and follows up on what you write. Answer in English, as you
-        would say it. The clock starts when you press Start. Scoring is still being built; for now you keep the
-        conversation.
+        would say it. The clock starts when you press Start. Afterwards you can have the interview scored.
       </p>
       <button
         type="button"
@@ -315,7 +320,7 @@ function History() {
             <tr key={s.id}>
               <td>
                 <Link to={`/me/interviews/${s.id}`}>{when(s.startedAt)}</Link>{' '}
-                <span className="small muted">· {s.minutes} min</span>
+                <span className="small muted">· {s.minutes} min</span> {s.scored && <span className="tag">Report</span>}
               </td>
               <td className="num">{s.questions}</td>
               <td className="num">{s.turns}</td>
@@ -374,7 +379,109 @@ export default function InterviewsPage() {
   )
 }
 
-/** /me/interviews/:id: a past interview's conversation. */
+// -------------------------------------------------------------- the report
+
+const SCORES = ['Needs work', 'Developing', 'Solid', 'Strong']
+
+function DimensionResult({ d }: { d: ReportDimension }) {
+  return (
+    <li>
+      <h3>
+        {d.name}{' '}
+        <span className="tag">
+          {d.status === 'scored' && d.score
+            ? `${d.score} of 4 · ${SCORES[d.score - 1]}`
+            : d.status === 'not_assessed'
+              ? 'Not assessed'
+              : 'No score'}
+        </span>
+      </h3>
+      {d.status === 'unsupported' && (
+        <p className="small muted">The scorer found no passage in your answers to back a score, so none is shown.</p>
+      )}
+      {d.comment && <p>{d.comment}</p>}
+      {d.evidence.map((e, i) => (
+        <blockquote key={i}>
+          “{e.quote}” <a href={`#answer-${e.turn}`}>Answer {e.turn}</a>
+        </blockquote>
+      ))}
+      {d.suggestion && (
+        <p>
+          <strong>Try:</strong> {d.suggestion}
+        </p>
+      )}
+    </li>
+  )
+}
+
+function Report({ r }: { r: InterviewReport }) {
+  return (
+    <div className="report">
+      <p>{r.summary}</p>
+      <ul className="dimensions" aria-label="Scores">
+        {r.dimensions.map((d) => (
+          <DimensionResult key={d.id} d={d} />
+        ))}
+      </ul>
+      {r.questions.length > 0 && (
+        <>
+          <h3>By question</h3>
+          <ol className="by-question">
+            {r.questions.map((q) => (
+              <li key={q.question} value={q.question}>
+                <span className="muted">{q.text}</span>
+                <p>{q.feedback}</p>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      <p className="small muted">
+        Written by an AI. Its scores haven't been checked against human ones yet, so take them as a hint about what to
+        practice, not as a verdict. The quotes are checked to be your own words.
+      </p>
+    </div>
+  )
+}
+
+function EvaluationCard({ s }: { s: Interview }) {
+  const evaluation = useEvaluation(s.id)
+  const evaluate = useEvaluate(s.id)
+  const off = useInterviewStatus().data?.availability === 'disabled'
+  if (evaluation.isPending) return <Loading what="the report" />
+  if (!evaluation.data) return <ErrorBox error={evaluation.error} />
+  const { status, report } = evaluation.data
+  return (
+    <Card title="Report">
+      {report ? (
+        <Report r={report} />
+      ) : status === 'running' ? (
+        <p className="muted" role="status">
+          Scoring your answers… This usually takes less than a minute. You can leave this page; the report will be
+          here.
+        </p>
+      ) : s.turns === 0 ? (
+        <p className="muted">You didn't answer a question, so there is nothing to score.</p>
+      ) : off ? (
+        <p className="muted">Scoring is switched off on this server: no API key is set up.</p>
+      ) : (
+        <>
+          <p>
+            {status === 'failed'
+              ? "The report couldn't be written. You can try again; each try counts toward your interview allowance."
+              : 'Get a score from 1 to 4 on six points such as a specific story, your own part and results, each with quotes from your answers and something to try next time. The conversation is sent to Anthropic for this.'}
+          </p>
+          <button type="button" className="primary" disabled={evaluate.isPending} onClick={() => evaluate.mutate()}>
+            {status === 'failed' ? 'Try again' : 'Score this interview'}
+          </button>
+        </>
+      )}
+      {evaluate.isError && <ErrorBox title="Not scored." error={evaluate.error} />}
+    </Card>
+  )
+}
+
+/** /me/interviews/:id: a past interview's report and conversation. */
 export function InterviewRecordPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
@@ -398,11 +505,12 @@ export function InterviewRecordPage() {
           </p>
         </div>
       </header>
-      <Card>
+      {s.status === 'finished' && <EvaluationCard s={s} />}
+      <Card title="Conversation">
         <Conversation s={s} />
       </Card>
       <Card title="Delete">
-        <p className="small muted">Removes the interview and its conversation from SkillRadar for good.</p>
+        <p className="small muted">Removes the interview, its conversation and its report from SkillRadar for good.</p>
         {sure ? (
           <div className="button-row">
             <button

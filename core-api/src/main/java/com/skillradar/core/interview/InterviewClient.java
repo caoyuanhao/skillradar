@@ -32,6 +32,9 @@ public class InterviewClient {
      */
     static final Duration TIMEOUT = Duration.ofSeconds(50);
 
+    /** The same for a report: the service gives up after 160 s. */
+    static final Duration SCORING_TIMEOUT = Duration.ofSeconds(170);
+
     public record Theme(String id, String name) {}
 
     public record Status(boolean enabled, List<Integer> minutes, List<Theme> themes) {}
@@ -51,6 +54,12 @@ public class InterviewClient {
             List<Call> calls) {}
 
     public record Started(JsonNode plan, Turn turn) {}
+
+    /** report: null when the model gave nothing usable; the calls cost money all the same. */
+    public record Evaluated(JsonNode report, List<Call> calls) {}
+
+    record EvaluateRequest(
+            @JsonRawValue String plan, @JsonRawValue String history, @JsonProperty("budget_usd") double budgetUsd) {}
 
     record StartRequest(int minutes, String level, List<String> themes, List<String> recent) {}
 
@@ -73,15 +82,23 @@ public class InterviewClient {
     }
 
     private final RestClient client;
+    private final RestClient scoring;
 
     public InterviewClient(RestClient.Builder builder, InterviewProperties props) {
         // HTTP/1.1: the default would ask for an upgrade to HTTP/2, which uvicorn doesn't speak.
-        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+        HttpClient http = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(2))
-                .build());
-        factory.setReadTimeout(TIMEOUT);
-        this.client = builder.requestFactory(factory).baseUrl(props.url().replaceAll("/+$", "")).build();
+                .build();
+        builder.baseUrl(props.url().replaceAll("/+$", ""));
+        this.client = builder.clone().requestFactory(factory(http, TIMEOUT)).build();
+        this.scoring = builder.clone().requestFactory(factory(http, SCORING_TIMEOUT)).build();
+    }
+
+    private static JdkClientHttpRequestFactory factory(HttpClient http, Duration timeout) {
+        var factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(timeout);
+        return factory;
     }
 
     public Status status() {
@@ -89,15 +106,21 @@ public class InterviewClient {
     }
 
     public Started start(int minutes, String level, List<String> themes, List<String> recent) {
-        return post("/v1/start", new StartRequest(minutes, level, themes, recent), Started.class);
+        return post(client, "/v1/start", new StartRequest(minutes, level, themes, recent), Started.class);
     }
 
     /** plan, state and history: JSON, as stored. */
     public Turn turn(String plan, String state, String history, String answer, double secondsLeft, double budgetUsd) {
-        return post("/v1/turn", new TurnRequest(plan, state, history, answer, secondsLeft, budgetUsd), Turn.class);
+        return post(client, "/v1/turn",
+                new TurnRequest(plan, state, history, answer, secondsLeft, budgetUsd), Turn.class);
     }
 
-    private <T> T post(String path, Object body, Class<T> type) {
+    /** The report on a finished interview; takes a minute or so. */
+    public Evaluated evaluate(String plan, String history, double budgetUsd) {
+        return post(scoring, "/v1/evaluate", new EvaluateRequest(plan, history, budgetUsd), Evaluated.class);
+    }
+
+    private static <T> T post(RestClient client, String path, Object body, Class<T> type) {
         return call(() -> client.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body)
                 .retrieve().body(type));
     }

@@ -4,7 +4,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Interview, InterviewStatus } from '../api/interviews'
+import type { Evaluation, Interview, InterviewStatus } from '../api/interviews'
 import { ApiError } from '../auth/session'
 
 const BASE = '/api/v1/mock-interviews'
@@ -20,6 +20,7 @@ const interview = (over: Partial<Interview>): Interview => ({
   turns: 0,
   startedAt: '2027-01-04T10:00:00Z',
   finishedAt: null,
+  scored: false,
   remainingSeconds: 1500,
   busy: false,
   messages: [{ from: 'interviewer', text: 'Tell me about a conflict.', at: '2027-01-04T10:00:00Z' }],
@@ -43,6 +44,8 @@ const state = vi.hoisted(() => ({
   byId: null as unknown,
   list: [] as unknown[],
   level: 'NEW_GRAD',
+  evaluation: null as unknown,
+  evaluate: null as unknown as () => Promise<unknown>,
   answer: null as unknown as (body: unknown) => Promise<unknown>,
   calls: [] as { path: string; method: string; body?: unknown }[],
 }))
@@ -66,6 +69,7 @@ vi.mock('../auth/session', async (orig) => ({
       state.active = null
       return (state.byId = interview({ status: 'finished', finishedAt: '2027-01-04T10:05:00Z' }))
     }
+    if (path === `${BASE}/7/evaluation`) return method === 'POST' ? state.evaluate() : state.evaluation
     if (path === `${BASE}/7` && method === 'DELETE') return undefined
     if (path === `${BASE}/7`) return state.byId
     throw new Error(`unexpected ${method} ${path}`)
@@ -104,6 +108,8 @@ beforeEach(() => {
   state.byId = null
   state.list = []
   state.level = 'NEW_GRAD'
+  state.evaluation = { status: 'none', report: null, finishedAt: null } satisfies Evaluation
+  state.evaluate = async () => (state.evaluation = { status: 'running', report: null, finishedAt: null })
   state.answer = async () => replied()
   state.calls.length = 0
   sessionStorage.clear()
@@ -263,5 +269,75 @@ describe('a past interview', () => {
     expect(await screen.findByRole('button', { name: 'Start' })).toBeTruthy()
     expect(sent('DELETE', `${BASE}/7`)).toHaveLength(1)
     expect(screen.queryByText('Past interviews')).toBeNull()
+  })
+})
+
+describe('the report', () => {
+  const report: Evaluation = {
+    status: 'done',
+    finishedAt: '2027-01-04T10:30:00Z',
+    report: {
+      version: 'test',
+      summary: 'A clear story.',
+      dimensions: [
+        { id: 'story', name: 'Specific story', status: 'scored', score: 3, comment: 'One occasion.', evidence: [{ quote: 'We argued', turn: 1 }], suggestion: 'Name the stakes.' },
+        { id: 'learning', name: 'Learning', status: 'not_assessed', score: null, comment: '', evidence: [], suggestion: '' },
+        { id: 'results', name: 'Results', status: 'unsupported', score: null, comment: '', evidence: [], suggestion: '' },
+      ],
+      questions: [{ question: 2, text: 'Tell me about a conflict.', feedback: 'Say how it ended.' }],
+    },
+  }
+
+  it('is written on request and shows scores with quotes', async () => {
+    state.byId = replied({ status: 'finished' })
+    await renderAt('/me/interviews/7')
+    await userEvent.click(await screen.findByRole('button', { name: 'Score this interview' }))
+    expect((await screen.findByRole('status')).textContent).toMatch(/Scoring your answers/)
+    state.evaluation = report
+    expect(await screen.findByText('A clear story.', undefined, { timeout: 4000 })).toBeTruthy()
+    expect(sent('POST', `${BASE}/7/evaluation`)).toHaveLength(1)
+
+    const [story, learning, results] = within(screen.getByRole('list', { name: 'Scores' })).getAllByRole('listitem')
+    expect(within(story).getByText('3 of 4 · Solid')).toBeTruthy()
+    const link = within(story).getByRole('link', { name: 'Answer 1' })
+    expect(document.querySelector(link.getAttribute('href')!)?.textContent).toContain('We argued.')
+    expect(within(learning).getByText('Not assessed')).toBeTruthy()
+    expect(within(results).getByText('No score')).toBeTruthy()
+    expect(within(results).getByText(/no passage in your answers/)).toBeTruthy()
+    expect(screen.getByText('Say how it ended.')).toBeTruthy()
+    expect(screen.getByText(/haven't been checked against human ones/)).toBeTruthy()
+  })
+
+  it('can be tried again after a failure, and says why it cannot', async () => {
+    state.byId = replied({ status: 'finished' })
+    state.evaluation = { status: 'failed', report: null, finishedAt: '2027-01-04T10:30:00Z' }
+    state.evaluate = async () => {
+      throw new ApiError(429, 'the allowance is used up')
+    }
+    await renderAt('/me/interviews/7')
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Not scored.the allowance is used up')
+  })
+
+  it('is not offered without answers, without a key or during the interview', async () => {
+    state.byId = interview({ status: 'finished' })
+    let page = await renderAt('/me/interviews/7')
+    expect(await screen.findByText(/nothing to score/)).toBeTruthy()
+    page.unmount()
+    state.byId = replied({ status: 'finished' })
+    state.status = { ...(state.status as InterviewStatus), availability: 'disabled' }
+    page = await renderAt('/me/interviews/7')
+    expect(await screen.findByText(/Scoring is switched off/)).toBeTruthy()
+    page.unmount()
+    state.byId = replied()
+    await renderAt('/me/interviews/7')
+    expect(await screen.findByText('We argued.')).toBeTruthy()
+    expect(screen.queryByText('Report')).toBeNull()
+  })
+
+  it('is marked in the list', async () => {
+    state.list = [interview({ status: 'finished', turns: 3, scored: true })]
+    await renderAt('/me/interviews')
+    expect(await screen.findByText('Report')).toBeTruthy()
   })
 })

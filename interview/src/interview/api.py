@@ -1,8 +1,9 @@
 """The internal HTTP API; core-api is its only caller.
 
-GET  /v1/status  is an interviewer configured, and which themes there are
-POST /v1/start   settings -> plan, first state and opening
-POST /v1/turn    plan, state, conversation and answer -> what happens next
+GET  /v1/status    is an interviewer configured, and which themes there are
+POST /v1/start     settings -> plan, first state and opening
+POST /v1/turn      plan, state, conversation and answer -> what happens next
+POST /v1/evaluate  plan and conversation of a finished interview -> report
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from . import bank, interviewer
+from . import bank, interviewer, scoring
 from .claude import Model, ModelRejected, ModelUnavailable
 from .flow import Plan, State
 from .interviewer import Turn
@@ -40,6 +41,12 @@ class TurnRequest(BaseModel):
     history: list[dict[str, Any]] = Field(min_length=2)
     answer: str = Field(min_length=1, max_length=MAX_ANSWER)
     seconds_left: float
+    budget_usd: float
+
+
+class EvaluateRequest(BaseModel):
+    plan: Plan
+    history: list[dict[str, Any]] = Field(min_length=3)  # at least one answer
     budget_usd: float
 
 
@@ -85,6 +92,15 @@ def router(model: Model | None, model_name: str) -> APIRouter:
                 req.seconds_left,
                 req.budget_usd,
             )
+        except ModelUnavailable as e:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "no answer") from e
+        except ModelRejected as e:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "request rejected") from e
+
+    @api.post("/evaluate")
+    async def evaluate(req: EvaluateRequest) -> scoring.Evaluation:
+        try:
+            return await scoring.evaluate(configured(), req.plan, req.history, req.budget_usd)
         except ModelUnavailable as e:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "no answer") from e
         except ModelRejected as e:

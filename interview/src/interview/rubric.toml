@@ -1,0 +1,72 @@
+# How a behavioral interview is scored, written for this project. Raise the
+# version with any change here or to the scoring prompt (scoring.py): reports
+# keep the version they were written with, and scores of different versions
+# can't be compared.
+
+version = "behavioral-rubric-v1"
+
+[[dimensions]]
+id = "story"
+name = "Specific story"
+about = "Answers tell about one real occasion, with enough context to follow: the situation, what was at stake, what had to be done."
+levels = [
+  "Speaks in general terms or about habits; no particular occasion can be made out.",
+  "There is an occasion, but the listener has to guess the situation or what was at stake, or it only appears after follow-ups.",
+  "A specific occasion with a clear situation and goal; small gaps.",
+  "Specific from the first answer, with just the context needed and clear stakes.",
+]
+
+[[dimensions]]
+id = "own_part"
+name = "Own part"
+about = "It is clear what the candidate was responsible for and what they did themselves, as opposed to the team."
+levels = [
+  "Only 'we', or the candidate's part can't be told apart even after being asked.",
+  "The candidate's part is named but thin, or most of what happened is credited to nobody in particular.",
+  "Concrete steps the candidate took, with their responsibility clear.",
+  "Concrete steps taken on their own initiative, and fair credit to what others did.",
+]
+
+[[dimensions]]
+id = "reasoning"
+name = "Reasoning"
+about = "Why the candidate acted as they did: how they understood the problem, what else they considered, what they traded off."
+levels = [
+  "Actions without reasons, even after being asked.",
+  "Reasons are given but are general or don't explain the choice.",
+  "Sound reasons for the main decisions.",
+  "Weighs real alternatives or tradeoffs, based on something they found out.",
+]
+
+[[dimensions]]
+id = "results"
+name = "Results"
+about = "How it turned out, and something that shows the size of the effect. An honest failure with a clear outcome counts as fully as a success."
+levels = [
+  "No outcome, even after being asked.",
+  "An outcome without anything to judge it by, such as 'it worked out'.",
+  "A clear outcome with some indication of its size or effect.",
+  "A clear outcome with a number or a before and after, tied to what the candidate did.",
+]
+
+[[dimensions]]
+id = "learning"
+name = "Learning"
+about = "What the candidate took from the experience, or does differently since."
+levels = [
+  "Asked about it and had nothing to say, or blames others.",
+  "A general lesson that would fit any story.",
+  "A lesson that follows from this story.",
+  "A lesson that follows from this story, and an example of having used it since.",
+]
+
+[[dimensions]]
+id = "communication"
+name = "Clarity"
+about = "Answers address the question, follow a thread and have a sensible length; follow-ups get a direct answer. Don't judge grammar, spelling or typing mistakes unless they make the meaning unclear."
+levels = [
+  "Often off the question or impossible to follow.",
+  "Understandable with effort: rambling, out of order, or far too short.",
+  "On the question and easy to follow.",
+  "Direct and well paced throughout, follow-ups included.",
+]

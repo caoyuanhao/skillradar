@@ -195,7 +195,7 @@ def test_an_edited_conversation_is_rejected(start):
 
 def test_a_silent_model_does_not_hold_the_candidate(monkeypatch):
     class Silent:
-        async def reply(self, system, messages, schema):
+        async def reply(self, *_):
             await asyncio.sleep(60)
 
     monkeypatch.setattr(interviewer, "DEADLINE_SECONDS", 0.05)

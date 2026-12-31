@@ -1,9 +1,10 @@
 """Expected API cost of a mock interview (P8), turn by turn. Calls nothing.
 
-The behavioral interview uses what three trial interviews measured (2026-12-28:
-27 turns, $0.0075 each); the other token counts are assumptions until those
-interviews exist. Prices are the Claude API list prices of 2026-12 in USD per
-million tokens.
+The behavioral interview uses what six trial interviews measured (2026-12-28 and
+2026-12-30: 54 turns, $0.0074 each), the report what three measured (5,000 to
+6,100 tokens in, 1,400 to 1,900 out, $0.05 to $0.06). The other token counts are
+assumptions until those interviews exist. Prices are the Claude API list prices
+of 2026-12 in USD per million tokens.
 
     python interview/scripts/cost_model.py
 """
@@ -42,9 +43,10 @@ def interview(s: Session, model: str, scale: float = 1.0) -> tuple[float, int]:
     return cost / 1e6, round(cached + out)
 
 
-def evaluation(transcript: int, model: str, out: int = 5000, rubric: int = 2500) -> float:
+def evaluation(said: int, model: str, out: int = 2000, rubric: int = 2500) -> float:
+    """said: the conversation without the interviewer's own instructions."""
     price = PRICES[model]
-    return ((transcript + rubric) * price[0] + out * price[1]) / 1e6
+    return ((said + rubric) * price[0] + out * price[1]) / 1e6
 
 
 SESSIONS = [
@@ -59,14 +61,15 @@ if __name__ == "__main__":
         for s in SESSIONS:
             for label, scale in (("typical", 1.0), ("long", 1.5)):
                 talk, size = interview(s, model, scale)
-                score = evaluation(size, "claude-opus-5-6")
+                score = evaluation(size - s.prefix, "claude-opus-5-6")
                 print(
                     f"  {s.name:<11}{label:<8} talk ${talk:.2f}  score ${score:.2f}"
                     f"  total ${talk + score:.2f}  ({size:,} tokens)"
                 )
-    typical = [interview(s, "claude-opus-5-6") for s in SESSIONS]
-    talk = sum(c for c, _ in typical) / len(typical)
-    score = sum(evaluation(n, "claude-opus-5-6") for _, n in typical) / len(typical)
+    model = "claude-opus-5-6"
+    typical = [(interview(s, model), s.prefix) for s in SESSIONS]
+    talk = sum(cost for (cost, _), _ in typical) / len(typical)
+    score = sum(evaluation(size - prefix, model) for (_, size), prefix in typical) / len(typical)
     print(f"average: talk ${talk:.3f}, score ${score:.3f}")
     simulated = 24 * (talk * 1.6)  # the simulated candidate adds about 60% of the interviewer
     repeat = (10 * 5 + 14) * score / 2  # 10 transcripts 5 times, 14 once, in batches (half price)

@@ -9,8 +9,9 @@ deploy/compose/fake-claude.yml, or, for a service started by hand,
 Every reply carries a thinking block whose signature covers everything before
 it; a later request in which any of that changed gets a 400, like the real API.
 By default it follows up once per question, answers one question of the
-candidate's, then ends. A candidate message can ask for trouble: [[refuse]],
-[[schema]], [[overloaded]], [[reject]], [[slow]].
+candidate's, then ends. A request for a report gets one that quotes the answers.
+A candidate message can ask for trouble: [[refuse]], [[schema]], [[overloaded]],
+[[reject]], [[slow]].
 """
 
 from __future__ import annotations
@@ -105,6 +106,9 @@ class FakeApi:
                     raise Rejected(f"messages.{i}: Invalid signature in thinking block")
 
     def default(self, body: dict[str, Any]) -> Any:
+        wanted = body["output_config"]["format"]["schema"]["properties"]
+        if "dimensions" in wanted:
+            return self.report(body, wanted["dimensions"]["properties"])
         said = [text_of(m) for m in body["messages"] if m["role"] == "user"][-1]
         for word, step in (
             ("[[refuse]]", ("stop", "refusal")),
@@ -133,6 +137,27 @@ class FakeApi:
         else:
             action, say = "end", "Thank you for your time. Goodbye."
         return {"action": action, "reason": f"SECRET reason for {action}", "say": say}
+
+    def report(self, body: dict[str, Any], dimensions: Any) -> dict[str, Any]:
+        asked = text_of(body["messages"][0])
+        talk = json.loads(asked[asked.index("The interview:") + len("The interview:") :])
+        scores = [2, 3, 4, 1, None, 3]
+        return {
+            "dimensions": {
+                name: {
+                    "evidence": [talk[i % len(talk)]["candidate"][:120]] if score else [],
+                    "comment": f"Scripted comment on {name}.",
+                    "score": score,
+                    "suggestion": f"Scripted suggestion for {name}.",
+                }
+                for i, (name, score) in enumerate(zip(dimensions, scores, strict=True))
+            },
+            "questions": [
+                {"question": n, "feedback": f"Scripted feedback on question {n}."}
+                for n in sorted({e["question"] for e in talk})
+            ],
+            "summary": "Scripted summary of the interview.",
+        }
 
     def message(self, body: dict[str, Any], text: str, stop: str) -> dict[str, Any]:
         system, messages = body["system"], body["messages"]

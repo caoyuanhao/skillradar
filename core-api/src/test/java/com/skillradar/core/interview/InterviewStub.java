@@ -29,6 +29,9 @@ public final class InterviewStub {
     /** Given the request body of a turn, the reply. May block. */
     static volatile UnaryOperator<Reply> onTurn;
 
+    /** Given the default report, the reply to a request for one. May block. */
+    static volatile UnaryOperator<Reply> onEvaluate;
+
     private static final HttpServer SERVER = start();
 
     private InterviewStub() {}
@@ -43,6 +46,7 @@ public final class InterviewStub {
                 {"enabled": true, "model": "test", "minutes": [15, 30, 45],
                  "themes": [{"id": "conflict", "name": "Disagreements"}]}""");
         onTurn = r -> r;
+        onEvaluate = r -> r;
     }
 
     static List<String> bodies(String path) {
@@ -67,6 +71,17 @@ public final class InterviewStub {
                 .formatted(phase, question, say, messages));
     }
 
+    /** An evaluation that costs 10 cents. report: JSON. */
+    static Reply evaluation(String report, String outcome) {
+        return new Reply(200, """
+                {"report": %s, "calls": [{"model": "test", "outcome": "%s", "input_tokens": 1, "cache_read_tokens": 0,
+                 "cache_write_tokens": 0, "output_tokens": 4, "cost_usd": 0.10, "latency_ms": 5}]}"""
+                .formatted(report, outcome));
+    }
+
+    private static final Reply REPORT = evaluation("""
+            {"version": "test-rubric", "summary": "Clear.", "dimensions": [{"id": "story", "score": 3}]}""", "ok");
+
     private static final Reply FOLLOW_UP = turn("questions", 0, "What was your part?",
             "[{\"role\": \"user\", \"content\": \"a\"}, {\"role\": \"assistant\", \"content\": \"f\"}]");
 
@@ -86,6 +101,7 @@ public final class InterviewStub {
                     case "/v1/status" -> status;
                     case "/v1/start" -> new Reply(200, STARTED);
                     case "/v1/turn" -> onTurn.apply(FOLLOW_UP);
+                    case "/v1/evaluate" -> onEvaluate.apply(REPORT);
                     default -> new Reply(404, "{}");
                 };
                 byte[] out = r.body().getBytes(StandardCharsets.UTF_8);

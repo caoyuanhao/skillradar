@@ -282,6 +282,10 @@ input[type='search'] {
   margin-bottom: 16px;
 }
 
+.filters .search {
+  margin-bottom: 0; /* in line with the other filters */
+}
+
 .segmented {
   display: inline-flex;
   border: 1px solid var(--border);
@@ -1074,6 +1078,17 @@ pre.jd {
   text-align: center;
 }
 
+.problem-table td:last-child {
+  white-space: nowrap;
+}
+
+/* On a phone the arrow of external links and the filters say as much. */
+@media (max-width: 600px) {
+  .problem-table .wide-only {
+    display: none;
+  }
+}
+
 .mark {
   display: inline-block;
   width: 1em;
@@ -1135,13 +1150,51 @@ pre.jd {
   margin: 0 0 8px;
 }
 
-.markdown ul {
+.markdown ul,
+.markdown ol {
   margin: 0 0 8px;
-  padding-left: 20px;
+  padding-left: 22px;
+}
+
+.markdown li > p,
+.markdown li > ul,
+.markdown li > ol {
+  margin: 0;
+}
+
+.markdown hr {
+  margin: 16px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.table-scroll {
+  margin: 4px 0 12px;
+  overflow-x: auto;
+}
+
+.markdown table {
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.markdown th,
+.markdown td {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown th {
+  font-weight: 600;
+  background: var(--bg);
 }
 
 .markdown code,
 .markdown pre,
+.test-names,
+.tests .named .tests-id,
 .sample pre,
 .console,
 .code-editor {
@@ -1234,9 +1287,36 @@ textarea.code-editor {
 .tests li {
   display: grid;
   grid-template-columns: 110px 50px 1fr;
+  align-items: baseline;
   gap: 2px 8px;
   padding: 3px 0;
   border-bottom: 1px solid var(--border);
+}
+
+.tests li > span:nth-child(3) {
+  margin: 0;
+}
+
+.tests li.named {
+  grid-template-columns: minmax(0, 1fr) 40px 125px;
+}
+
+.named .tests-id,
+.test-names {
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.test-names {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.test-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 6px 0 0;
 }
 
 .tests li.ok > span:nth-child(2) {
@@ -1385,13 +1465,15 @@ textarea.code-editor {
   margin-bottom: 6px;
 }
 
-.theme-choice label {
+.theme-choice label,
+.check-line {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.theme-choice input {
+.theme-choice input,
+.check-line input {
   width: auto;
   margin: 0;
 }

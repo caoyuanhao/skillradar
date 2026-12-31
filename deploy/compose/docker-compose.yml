@@ -183,7 +183,7 @@ services:
     environment:
       <<: *app-env
       PORT: "8082"
-      JUDGE_SANDBOX_IMAGE: skillradar/judge-sandbox:1
+      JUDGE_SANDBOX_IMAGE: skillradar/judge-sandbox:2
       JUDGE_WORKERS: ${JUDGE_WORKERS:-2}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -201,9 +201,10 @@ services:
     mem_limit: 256m
 
   # Builds the sandbox image (language toolchains + sandbox-runner); the
-  # container only prints the runner version and exits.
+  # container only prints the runner version and exits. The tag goes up when
+  # the judge needs a newer runner, so the two can't be mixed.
   judge-sandbox:
-    image: skillradar/judge-sandbox:1
+    image: skillradar/judge-sandbox:2
     build:
       context: ../../judge
       dockerfile: sandbox/Dockerfile

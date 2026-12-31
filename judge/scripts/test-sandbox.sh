@@ -4,7 +4,7 @@
 #   judge/scripts/test-sandbox.sh [go test args...]   e.g. -run Security -v
 set -eu
 cd "$(dirname "$0")/.."
-IMAGE="${JUDGE_SANDBOX_IMAGE:-skillradar/judge-sandbox:1}"
+IMAGE="${JUDGE_SANDBOX_IMAGE:-skillradar/judge-sandbox:2}"
 docker build -q -f sandbox/Dockerfile -t "$IMAGE" . >/dev/null
 # MSYS_NO_PATHCONV keeps Git Bash on Windows from rewriting the paths.
 MSYS_NO_PATHCONV=1 docker run --rm \

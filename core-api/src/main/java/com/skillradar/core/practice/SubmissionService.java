@@ -86,9 +86,10 @@ public class SubmissionService {
         if (source.getBytes(StandardCharsets.UTF_8).length > MAX_SOURCE_BYTES) {
             throw new IllegalArgumentException("source is larger than 64 KB");
         }
-        record Problem(String origin, String status, int tests) {}
+        record Problem(String origin, String status, int tests, String unitLanguage) {}
         Problem p = db.sql("""
-                        SELECT origin, status, (SELECT count(*) FROM practice.test_cases t WHERE t.problem_id = p.id) AS tests
+                        SELECT origin, status, (SELECT count(*) FROM practice.test_cases t WHERE t.problem_id = p.id) AS tests,
+                               (SELECT u.language FROM practice.unit_tests u WHERE u.problem_id = p.id) AS unit_language
                         FROM practice.problems p WHERE id = ?""")
                 .param(problemId).query(Problem.class).optional()
                 .orElseThrow(() -> new NotFound("problem not found"));
@@ -97,6 +98,9 @@ public class SubmissionService {
         }
         if ("external".equals(p.origin()) || p.tests() == 0) {
             throw new NotJudgeable("this problem has no tests to judge against");
+        }
+        if (p.unitLanguage() != null && !p.unitLanguage().equals(language)) {
+            throw new IllegalArgumentException("this problem is solved in " + p.unitLanguage());
         }
         // Lock the user's row so concurrent requests cannot both pass the
         // pending check.

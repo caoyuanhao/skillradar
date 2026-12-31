@@ -114,6 +114,53 @@ class ProblemFlowTest extends IntegrationTest {
         assertThat(call(get("/api/v1/problems/no-such-problem"), null).getResponse().getStatus()).isEqualTo(404);
     }
 
+    private void unitTested(long problem) {
+        jdbc.sql("INSERT INTO practice.unit_tests (problem_id, language, starter, tests) VALUES (?, 'python', ?, ?)")
+                .params(problem, "def f(x):\n    raise NotImplementedError\n", "import unittest  # the answer is 42")
+                .update();
+        jdbc.sql("UPDATE practice.test_cases SET input = 'Test.test_' || input, expected = '' WHERE problem_id = ?")
+                .param(problem).update();
+    }
+
+    @Test
+    void unitTestedProblemsComeWithStarterCode() throws Exception {
+        unitTested(easy);
+        MvcResult r = call(get("/api/v1/problems/" + marker + "-alpha"), null);
+        assertThat((String) read(r, "$.starter")).startsWith("def f(x):");
+        assertThat((List<?>) read(r, "$.samples")).isEmpty();
+        assertThat((List<String>) read(r, "$.visibleTests")).containsExactly("Test.test_in1");
+        assertThat((Integer) read(r, "$.hiddenTests")).isEqualTo(2);
+        assertThat((List<String>) read(r, "$.languages[*].id")).containsExactly("python");
+        // Neither the test file nor the names of the hidden tests.
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("42", "test_in2");
+
+        MvcResult ordinary = call(get("/api/v1/problems/" + marker + "-beta"), null);
+        assertThat((String) read(ordinary, "$.starter")).isNull();
+        assertThat((List<?>) read(ordinary, "$.visibleTests")).isEmpty();
+    }
+
+    @Test
+    void companiesLabelAndFilterProblems() throws Exception {
+        String acme = marker + " Acme";
+        jdbc.sql("INSERT INTO practice.problem_companies (problem_id, company) VALUES (?, ?), (?, ?), (?, ?)")
+                .params(easy, acme, easy, "Beta Bank", hard, acme + ", Inc.").update();
+        assertThat(items("", null)).extracting(m -> m.get("companies"))
+                .containsExactly(List.of("Beta Bank", acme), List.of(acme + ", Inc."), List.of());
+
+        // One company however it is spelled; the draft and unlabelled problems are not counted.
+        List<Map<String, Object>> all = read(call(get("/api/v1/problem-companies"), null), "$");
+        assertThat(all).filteredOn(c -> ((String) c.get("name")).startsWith(marker))
+                .extracting(c -> c.get("problems")).containsExactly(2);
+        MvcResult r = call(get("/api/v1/problems").param("company", acme.toUpperCase()), null);
+        assertThat((List<?>) read(r, "$.items[*].id")).hasSize(2);
+        assertThat(items("&company=Beta Bank", null)).extracting(m -> m.get("id")).containsExactly((int) easy);
+        assertThat(items("&company=Nobody", null)).isEmpty();
+        assertThat(items("&company= ", null)).hasSize(3);
+
+        MvcResult d = call(get("/api/v1/problems/" + marker + "-alpha"), null);
+        assertThat((List<String>) read(d, "$.companies")).containsExactly("Beta Bank", acme);
+    }
+
     @Test
     void signedInUsersSeeTheirProgress() throws Exception {
         String token = signUp();

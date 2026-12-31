@@ -2,8 +2,8 @@
 
 // Command sandbox-runner supervises untrusted code inside a sandbox
 // container. It runs as PID 1, reads a protocol.Spec from stdin, writes the
-// source file, compiles it, runs every test and prints one protocol.Event per
-// line on stdout.
+// source and any files that go with it, compiles, runs every test and prints
+// one protocol.Event per line on stdout.
 //
 // The container provides the outer walls (no network, read-only root, memory
 // and pids cgroup limits, no capabilities, non-root user). The runner adds
@@ -69,11 +69,16 @@ func supervise(in io.Reader, out *json.Encoder) error {
 	if err := json.NewDecoder(io.LimitReader(in, maxSpecBytes)).Decode(&spec); err != nil {
 		return fmt.Errorf("read spec: %w", err)
 	}
-	if spec.SourceFile == "" || strings.ContainsAny(spec.SourceFile, "/\\") || len(spec.Run.Argv) == 0 {
+	if len(spec.Run.Argv) == 0 {
 		return errors.New("invalid spec")
 	}
-	if err := os.WriteFile(protocol.WorkDir+"/"+spec.SourceFile, []byte(spec.Source), 0o644); err != nil {
-		return fmt.Errorf("write source: %w", err)
+	if err := writeFile(spec.SourceFile, spec.Source); err != nil {
+		return err
+	}
+	for name, text := range spec.Files {
+		if err := writeFile(name, text); err != nil {
+			return err
+		}
 	}
 
 	if spec.Compile != nil {
@@ -101,6 +106,17 @@ func supervise(in io.Reader, out *json.Encoder) error {
 		}
 	}
 	return out.Encode(protocol.Event{Kind: "done"})
+}
+
+// writeFile puts a file directly under WorkDir.
+func writeFile(name, text string) error {
+	if name == "" || strings.ContainsAny(name, "/\\") {
+		return fmt.Errorf("invalid file name %q", name)
+	}
+	if err := os.WriteFile(protocol.WorkDir+"/"+name, []byte(text), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+	return nil
 }
 
 type result struct {

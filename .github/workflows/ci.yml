@@ -47,24 +47,30 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
       - run: go test -race -coverprofile=coverage.out ./...
-      # The trends SQL reads tables the ingestion migrations own; the store
-      # tests above have just created them in this job's Postgres.
       - uses: astral-sh/setup-uv@v10.3.3
-        if: matrix.service == 'ingestion'
         with:
           python-version: "3.12"
           enable-cache: true
           cache-dependency-glob: analytics/uv.lock
+      # The trends SQL reads tables the ingestion migrations own; the store
+      # tests above have just created them in this job's Postgres.
       - name: trends build against Postgres
         if: matrix.service == 'ingestion'
         working-directory: analytics
         run: |
           uv sync --locked
           uv run pytest -q tests/test_trends_build_db.py
+      # Likewise for core-api's migrations, which the judge's worker tests apply.
+      - name: problem folder against Postgres
+        if: matrix.service == 'judge'
+        working-directory: analytics
+        run: |
+          uv sync --locked
+          uv run pytest -q tests/test_problem_folder.py
       - name: sandbox integration and security tests
         if: matrix.service == 'judge'
         run: |
-          docker build -f sandbox/Dockerfile -t skillradar/judge-sandbox:1 .
+          docker build -f sandbox/Dockerfile -t skillradar/judge-sandbox:2 .
           JUDGE_IT=1 go test -count=1 -timeout 15m ./internal/sandbox/
 
   java:

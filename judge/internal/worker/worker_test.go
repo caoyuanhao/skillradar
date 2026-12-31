@@ -140,8 +140,8 @@ func setup(t *testing.T, verdicts ...sandbox.Verdict) *env {
 
 var migrateOnce sync.Once
 
-// migrate applies core-api's Flyway migrations (plain SQL) to a fresh core
-// and practice schema, as Flyway would with default schema "core".
+// migrate applies core-api's Flyway migrations (plain SQL) to fresh schemas, as
+// Flyway would with default schema "core".
 func migrate(t *testing.T, db *pgxpool.Pool) {
 	var failed error
 	migrateOnce.Do(func() {
@@ -158,7 +158,7 @@ func migrate(t *testing.T, db *pgxpool.Pool) {
 			return
 		}
 		defer conn.Release()
-		if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS practice CASCADE; DROP SCHEMA IF EXISTS core CASCADE;
+		if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS practice, interview, core CASCADE;
 			CREATE SCHEMA core; SET search_path TO core, public`); err != nil {
 			failed = err
 			return
@@ -299,6 +299,35 @@ func TestEndToEndThroughKafka(t *testing.T) {
 	want := CompletedPayload{SubmissionID: id, UserID: e.user, ProblemID: e.problem, Verdict: sandbox.WA, Passed: 1, Total: 2}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("judge.completed: %+v, want %+v", got, want)
+	}
+}
+
+func TestUnitTestedProblem(t *testing.T) {
+	e := setup(t, sandbox.WA)
+	ctx := context.Background()
+	if _, err := e.db.Exec(ctx, `INSERT INTO practice.unit_tests (problem_id, language, starter, tests)
+		VALUES ($1, 'python', 'def f(): ...', 'import unittest')`, e.problem); err != nil {
+		t.Fatal(err)
+	}
+	id := e.submit(t)
+	e.worker.Handle(ctx, id)
+	if got := e.judge.last; got.UnitTests != "import unittest" || !got.RunAll {
+		t.Fatalf("judged with test file %q, run all: %v", got.UnitTests, got.RunAll)
+	}
+	r := e.row(t, id)
+	if len(r.Results) != 2 || r.Results[0].Name != "sample-in" || r.Results[0].Stderr == "" {
+		t.Fatalf("a sample test shows its name and what went wrong: %+v", r.Results)
+	}
+	if h := r.Results[1]; h.Name != "" || h.Stderr != "" || h.Reason != "" {
+		t.Fatalf("a hidden test's name or output leaked: %+v", h)
+	}
+	// Ordinary problems stop at the first failure and have no names: their
+	// sample inputs stay out of the results.
+	e = setup(t)
+	id = e.submit(t)
+	e.worker.Handle(ctx, id)
+	if r := e.row(t, id); e.judge.last.UnitTests != "" || e.judge.last.RunAll || r.Results[0].Name != "" {
+		t.Fatalf("%+v", r)
 	}
 }
 

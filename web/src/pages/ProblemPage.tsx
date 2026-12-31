@@ -6,6 +6,7 @@ import {
   STARTERS,
   type Submission,
   type SubmissionDetail,
+  type TestResult,
   VERDICTS,
   useProblem,
   useProblemTags,
@@ -25,8 +26,18 @@ const draftKey = (slug: string, lang: Language) =>
   `skillradar:draft:${slug}:${lang}`;
 const LANG_KEY = "skillradar:language";
 
-function loadDraft(slug: string, lang: Language) {
-  return localStorage.getItem(draftKey(slug, lang)) ?? STARTERS[lang];
+function starterFor(p: ProblemDetail, lang: Language) {
+  return p.starter ?? STARTERS[lang];
+}
+
+function loadDraft(p: ProblemDetail, lang: Language) {
+  return localStorage.getItem(draftKey(p.slug, lang)) ?? starterFor(p, lang);
+}
+
+/** The language used last, if the problem can be solved in it. */
+function firstLanguage(p: ProblemDetail): Language {
+  const last = localStorage.getItem(LANG_KEY);
+  return (p.languages.find((l) => l.id === last) ?? p.languages[0])?.id ?? "cpp";
 }
 
 function verdictClass(v: string | null) {
@@ -87,7 +98,7 @@ function Editor({
   );
 }
 
-function Result({ id }: { id: number }) {
+function Result({ id, p }: { id: number; p: ProblemDetail }) {
   const q = useSubmission(id);
   const s = q.data;
   if (!s)
@@ -96,6 +107,7 @@ function Result({ id }: { id: number }) {
     ) : (
       <Loading what="result" />
     );
+  const notRun = s.results?.length ? (s.total ?? 0) - s.results.length : 0;
   return (
     <div className="result" aria-live="polite">
       <div className="result-head">
@@ -107,12 +119,52 @@ function Result({ id }: { id: number }) {
           </span>
         )}
       </div>
+      {s.results && <Groups p={p} results={s.results} />}
       {s.compileOutput && <pre className="console">{s.compileOutput}</pre>}
       {s.message && s.verdict === "SE" && (
         <p className="muted small">{s.message}</p>
       )}
       {s.results && <TestList results={s.results} />}
+      {p.starter != null && notRun > 0 && (
+        <p className="muted small">
+          {notRun} more {notRun === 1 ? "test was" : "tests were"} not run:
+          judging stops when several tests run out of time or memory.
+        </p>
+      )}
     </div>
+  );
+}
+
+/**
+ * How far a problem in several levels got: "TestLevel2.test_ties" counts for
+ * Level2. Only when every test is visible; otherwise the counts would mislead.
+ */
+function Groups({ p, results }: { p: ProblemDetail; results: TestResult[] }) {
+  if (p.hiddenTests > 0 || results.length === 0) return null;
+  const passed = new Set(
+    results.filter((t) => t.verdict === "AC").map((t) => t.name),
+  );
+  // From the problem, not from the results: a test that never ran counts too.
+  const by = new Map<string, string[]>();
+  for (const name of p.visibleTests) {
+    const group = name.split(".")[0].replace(/^Test/, "");
+    by.set(group, [...(by.get(group) ?? []), name]);
+  }
+  if (by.size < 2) return null;
+  return (
+    <p className="small test-groups">
+      {[...by].map(([group, names]) => {
+        const ok = names.filter((name) => passed.has(name)).length;
+        return (
+          <span key={group}>
+            {group}{" "}
+            <strong className={verdictClass(ok === names.length ? "AC" : "WA")}>
+              {ok}/{names.length}
+            </strong>
+          </span>
+        );
+      })}
+    </p>
   );
 }
 
@@ -124,10 +176,12 @@ function TestList({
   return (
     <ol className="tests">
       {results.map((t) => (
-        <li key={t.id} className={t.verdict === "AC" ? "ok" : "bad"}>
+        <li
+          key={t.id}
+          className={`${t.verdict === "AC" ? "ok" : "bad"}${t.name ? " named" : ""}`}
+        >
           <span className="tests-id">
-            #{t.id}
-            {t.sample && " (sample)"}
+            {t.name ?? `#${t.id}${t.sample ? " (sample)" : ""}`}
           </span>
           <span>{t.verdict}</span>
           <span className="muted small">
@@ -156,29 +210,27 @@ function TestList({
 function Workspace({ p }: { p: ProblemDetail }) {
   const { status: auth } = useAuth();
   const location = useLocation();
-  const [lang, setLang] = useState<Language>(
-    () => (localStorage.getItem(LANG_KEY) as Language) || "cpp",
-  );
-  const [code, setCode] = useState(() => loadDraft(p.slug, lang));
+  const [lang, setLang] = useState<Language>(() => firstLanguage(p));
+  const [code, setCode] = useState(() => loadDraft(p, lang));
   const [active, setActive] = useState<number | null>(
     p.recentSubmissions[0]?.id ?? null,
   );
   const submit = useSubmit();
   useSubmissionPush();
 
+  const starter = starterFor(p, lang);
   useEffect(() => {
     const t = setTimeout(() => {
-      if (code === STARTERS[lang])
-        localStorage.removeItem(draftKey(p.slug, lang));
+      if (code === starter) localStorage.removeItem(draftKey(p.slug, lang));
       else localStorage.setItem(draftKey(p.slug, lang), code);
     }, 400);
     return () => clearTimeout(t);
-  }, [code, lang, p.slug]);
+  }, [code, starter, lang, p.slug]);
 
   const switchLang = (l: Language) => {
     localStorage.setItem(LANG_KEY, l);
     setLang(l);
-    setCode(loadDraft(p.slug, l));
+    setCode(loadDraft(p, l));
   };
 
   const send = () => {
@@ -214,7 +266,7 @@ function Workspace({ p }: { p: ProblemDetail }) {
               className="ghost small"
               onClick={() => {
                 if (confirm("Replace your code with the starter template?"))
-                  setCode(STARTERS[lang]);
+                  setCode(starter);
               }}
             >
               Reset
@@ -237,8 +289,10 @@ function Workspace({ p }: { p: ProblemDetail }) {
           </div>
           <Editor value={code} onChange={setCode} onSubmit={send} />
           <p className="muted small">
-            {limit && `Time limit ${limit.timeLimit}. `}Read standard input,
-            write standard output.
+            {limit && `Time limit ${limit.timeLimit}. `}
+            {p.starter == null
+              ? "Read standard input, write standard output."
+              : "The tests call this code: keep its names and parameters. What it prints appears below the visible tests."}
             {lang === "java" && " The class must be named Main."} Ctrl+Enter
             submits; Esc leaves the editor.
           </p>
@@ -251,7 +305,7 @@ function Workspace({ p }: { p: ProblemDetail }) {
       )}
       {active != null && (
         <Card title="Result">
-          <Result id={active} />
+          <Result id={active} p={p} />
         </Card>
       )}
       {p.recentSubmissions.length > 0 && (
@@ -303,6 +357,28 @@ function MarkDone({ slug, done }: { slug: string; done: boolean }) {
   );
 }
 
+function Tests({ p }: { p: ProblemDetail }) {
+  if (p.starter == null)
+    return (
+      <p className="muted small">
+        Judged on {p.samples.length} sample and {p.hiddenTests} hidden tests.
+      </p>
+    );
+  return (
+    <details className="small">
+      <summary className="muted">
+        Judged on {p.visibleTests.length} visible
+        {p.hiddenTests > 0 && ` and ${p.hiddenTests} hidden`} tests
+      </summary>
+      <ul className="test-names">
+        {p.visibleTests.map((name) => (
+          <li key={name}>{name}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export default function ProblemPage() {
   const { slug = "" } = useParams();
   const q = useProblem(slug);
@@ -334,7 +410,9 @@ export default function ProblemPage() {
               .map((t) => tags.data?.find((x) => x.slug === t)?.name ?? t)
               .join(", ")}
             {p.timeLimitMs != null &&
-              ` · ${p.timeLimitMs} ms (C++) · ${p.memoryLimitMb} MB`}
+              ` · ${p.starter == null ? `${p.timeLimitMs} ms (C++)` : p.languages[0]?.timeLimit} · ${p.memoryLimitMb} MB`}
+            {p.companies.length > 0 &&
+              ` · reported at ${p.companies.join(", ")}`}
           </p>
         </div>
       </header>
@@ -380,10 +458,7 @@ export default function ProblemPage() {
                 </div>
               </div>
             ))}
-            <p className="muted small">
-              Judged on {p.samples.length} sample and {p.hiddenTests} hidden
-              tests.
-            </p>
+            <Tests p={p} />
           </Card>
           <Workspace key={p.slug} p={p} />
         </div>

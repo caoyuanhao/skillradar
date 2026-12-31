@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	_ "embed"
 	"strconv"
 
 	"skillradar/judge/internal/protocol"
@@ -33,6 +34,31 @@ type Language struct {
 	RSSLimit bool
 	// MLEMarkers in stderr turn a runtime error into a memory verdict.
 	MLEMarkers []string
+
+	// UnitTests is nil for languages that only judge whole programs.
+	UnitTests *UnitTests
+}
+
+// UnitTests is how a language judges a function or a class instead of a whole
+// program. The submission is saved as SourceFile and the problem's test file
+// as TestFile. Main takes the place of the program: it runs the one test named
+// on its standard input and answers "ok" or "failed", or exits non-zero.
+type UnitTests struct {
+	SourceFile string
+	TestFile   string
+	Main       string
+	Compile    *protocol.Command
+}
+
+//go:embed unittest_main.py
+var pythonUnitTestMain string
+
+// pythonSyntaxCheck reports syntax errors as compile errors.
+func pythonSyntaxCheck(file string) *protocol.Command {
+	return &protocol.Command{
+		Argv:      []string{"python3", "-I", "-B", "-c", "import sys; compile(open('" + file + "', 'rb').read(), '" + file + "', 'exec')"},
+		CPUMillis: 5_000, WallMillis: 10_000,
+	}
 }
 
 var jvmFlags = []string{"-XX:+UseSerialGC", "-XX:ActiveProcessorCount=1", "-XX:-UsePerfData", "-Xshare:auto"}
@@ -66,15 +92,15 @@ var Languages = map[string]*Language{
 	},
 	"python": {
 		ID: "python", Name: "Python", Version: "CPython 3.13", SourceFile: "main.py",
-		// A syntax check, so syntax errors are reported as compile errors.
-		Compile: &protocol.Command{
-			Argv:      []string{"python3", "-I", "-B", "-c", "import sys; compile(open('main.py', 'rb').read(), 'main.py', 'exec')"},
-			CPUMillis: 5_000, WallMillis: 10_000,
-		},
+		Compile:    pythonSyntaxCheck("main.py"),
 		RunArgv:    func(int64) []string { return []string{"python3", "-I", "-B", "main.py"} },
 		TimeFactor: 5, OverheadMB: 32, CompileMB: 128,
 		RSSLimit:   true,
 		MLEMarkers: []string{"MemoryError"},
+		UnitTests: &UnitTests{
+			SourceFile: "solution.py", TestFile: "test_solution.py",
+			Main: pythonUnitTestMain, Compile: pythonSyntaxCheck("solution.py"),
+		},
 	},
 }
 

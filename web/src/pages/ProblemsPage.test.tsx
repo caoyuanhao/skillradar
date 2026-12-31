@@ -10,7 +10,7 @@ const auth = vi.hoisted(() => ({ status: 'signed-out' as 'signed-in' | 'signed-o
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ status: auth.status, session: null }) }))
 
 const calls = vi.hoisted(() => [] as string[])
-const state = vi.hoisted(() => ({ items: [] as unknown[], total: 0 }))
+const state = vi.hoisted(() => ({ items: [] as unknown[], total: 0, companies: [] as unknown[] }))
 vi.mock('../auth/session', async (orig) => ({
   ...(await orig<typeof import('../auth/session')>()),
   apiJson: vi.fn(async (path: string) => {
@@ -20,6 +20,7 @@ vi.mock('../auth/session', async (orig) => ({
         { slug: 'graphs', name: 'Graphs', problems: 2 },
         { slug: 'bfs', name: 'BFS', problems: 1 },
       ]
+    if (path === '/api/v1/problem-companies') return state.companies
     return { items: state.items, total: state.total, page: 0, size: 50 }
   }),
 }))
@@ -30,6 +31,7 @@ const row = (over: Partial<ProblemSummary>): ProblemSummary => ({
   title: 'Warehouse Escape Route',
   difficulty: 'medium',
   tags: ['bfs', 'graphs'],
+  companies: [],
   origin: 'manual',
   externalUrl: null,
   sourceLabel: null,
@@ -78,17 +80,18 @@ beforeEach(() => {
     }),
   ]
   state.total = 2
+  state.companies = []
 })
 
 afterEach(cleanup)
 
 describe('problemQuery', () => {
-  const f: ProblemFilters = { tag: '', difficulty: '', kind: '', status: '', q: '', page: 0 }
+  const f: ProblemFilters = { tag: '', company: '', difficulty: '', kind: '', status: '', q: '', page: 0 }
   it('sends only the filters that are set', () => {
     expect(problemQuery(f)).toBe('page=0&size=50')
-    expect(problemQuery({ ...f, tag: 'bfs', difficulty: 'hard', kind: 'external', status: 'todo', q: '  a&b ', page: 2 })).toBe(
-      'tag=bfs&difficulty=hard&kind=external&status=todo&q=a%26b&page=2&size=50',
-    )
+    expect(
+      problemQuery({ tag: 'bfs', company: 'Hooli Labs', difficulty: 'hard', kind: 'external', status: 'todo', q: '  a&b ', page: 2 }),
+    ).toBe('tag=bfs&company=Hooli+Labs&difficulty=hard&kind=external&status=todo&q=a%26b&page=2&size=50')
   })
 })
 
@@ -115,6 +118,27 @@ describe('ProblemsPage', () => {
     expect(badges).toHaveLength(1)
     expect(badges[0].closest('tr')?.textContent).toContain('Ribbon Gap Pairs')
     expect(badges[0].getAttribute('title')).toMatch(/brute force/)
+  })
+
+  it('filters by company once problems have company labels', async () => {
+    const user = userEvent.setup()
+    const first = await renderList()
+    await screen.findByRole('link', { name: 'Warehouse Escape Route' })
+    expect(screen.queryByRole('combobox', { name: 'Reported at' })).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'Reported at' })).toBeNull()
+    first.unmount()
+
+    state.companies = [
+      { name: 'Acme', problems: 1 },
+      { name: 'Hooli Labs', problems: 2 },
+    ]
+    state.items = [row({ companies: ['Acme', 'Hooli Labs'] }), row({ id: 5, slug: 'five', title: 'Five', companies: ['A', 'B', 'C', 'D', 'E'] })]
+    await renderList()
+    expect(await screen.findByRole('cell', { name: 'Acme, Hooli Labs' })).toBeTruthy()
+    expect(screen.getByRole('cell', { name: 'A, B, C +2' })).toBeTruthy()
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Reported at' }), 'Hooli Labs (2)')
+    await waitFor(() => expect(lastList()).toBe('/api/v1/problems?company=Hooli+Labs&page=0&size=50'))
+    expect(screen.getByTestId('url').textContent).toBe('/practice?company=Hooli+Labs')
   })
 
   it('keeps filters in the URL and sends them to the API', async () => {

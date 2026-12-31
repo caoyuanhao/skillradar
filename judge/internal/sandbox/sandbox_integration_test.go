@@ -34,7 +34,7 @@ func newJudge(t *testing.T) *Judge {
 	}
 	image := os.Getenv("JUDGE_SANDBOX_IMAGE")
 	if image == "" {
-		image = "skillradar/judge-sandbox:1"
+		image = "skillradar/judge-sandbox:2"
 	}
 	j := New(cli, Config{Image: image, Workers: 4}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -124,6 +124,14 @@ func TestIntegrationStopOnFirstFailure(t *testing.T) {
 	if len(res.Tests) != 3 || res.Passed != 2 {
 		t.Fatalf("runAll: ran %d, passed %d", len(res.Tests), res.Passed)
 	}
+	// An endless loop doesn't get the full time limit of every test.
+	loop := "a, b = map(int, input().split())\nwhile a: pass\nprint(b)\n"
+	tests := []TestCase{{"0 1", "1"}, {"1 1", "1"}, {"1 1", "1"}, {"0 2", "2"}, {"1 1", "1"}, {"0 3", "3"}}
+	res = run(t, j, Request{Language: "python", Source: loop, Tests: tests, TimeLimitMillis: 100, RunAll: true})
+	expect(t, res, TLE)
+	if len(res.Tests) != 5 || res.Passed != 2 || res.Total != 6 {
+		t.Fatalf("runAll: ran %d of %d, passed %d, want to stop at the 3rd timeout", len(res.Tests), res.Total, res.Passed)
+	}
 }
 
 func TestIntegrationFloatChecker(t *testing.T) {
@@ -131,6 +139,87 @@ func TestIntegrationFloatChecker(t *testing.T) {
 	res := run(t, j, Request{Language: "python", Source: "print(1/3)\n",
 		Tests: []TestCase{{"", "0.333333333"}}, Checker: checker.Spec{Mode: checker.Float}})
 	expect(t, res, AC)
+}
+
+const pythonUnitTests = `import unittest
+
+from solution import Counter, double
+
+
+class Test(unittest.TestCase):
+    def test_small(self):
+        self.assertEqual(double(2), 4)
+
+    def test_zero(self):
+        self.assertEqual(double(0), 0)
+
+
+class CounterTest(unittest.TestCase):
+    def test_counts(self):
+        c = Counter()
+        c.add()
+        c.add()
+        self.assertEqual(c.total, 2)
+`
+
+const pythonCounter = `
+class Counter:
+    def __init__(self):
+        self.total = 0
+
+    def add(self):
+        self.total += 1
+`
+
+func TestIntegrationUnitTests(t *testing.T) {
+	j := newJudge(t)
+	names := []TestCase{{"Test.test_small", ""}, {"Test.test_zero", ""}, {"CounterTest.test_counts", ""}}
+	cases := []struct {
+		name, double string
+		want         Verdict
+		tests        string // verdict of each test
+		stderr       string // of the first test
+	}{
+		{"accepted", "def double(x): return 2 * x", AC, "AC AC AC", ""},
+		{"print does not matter", "def double(x):\n    print('ok', x)\n    return 2 * x\nprint('failed')", AC, "AC AC AC", "ok 2"},
+		{"wrong answer", "def double(x): return x + 1", WA, "WA WA AC", "AssertionError: 3 != 4"},
+		{"exception", "def double(x): return 4 // x + 2", RE, "AC RE AC", ""},
+		{"exit", "import sys\ndef double(x): sys.exit()", RE, "RE RE AC", "SystemExit"},
+		{"exit on import", "import sys\ndef double(x): return 2 * x\nsys.exit()", RE, "RE RE RE", "SystemExit"},
+		{"missing name", "def triple(x): return 3 * x", RE, "RE RE RE", "cannot import name 'double'"},
+		{"endless", "def double(x):\n    while x: pass\n    return 0", TLE, "TLE AC AC", ""},
+		{"deep recursion", "def double(x): return double(x) + 1", RE, "RE RE AC", "RecursionError"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			res := run(t, j, Request{
+				Language: "python", Source: c.double + "\n" + pythonCounter, UnitTests: pythonUnitTests,
+				Tests: names, TimeLimitMillis: 200, RunAll: true,
+			})
+			expect(t, res, c.want)
+			var got []string
+			for _, tr := range res.Tests {
+				got = append(got, string(tr.Verdict))
+				if tr.Output != "" {
+					t.Errorf("output leaks the runner's answer: %q", tr.Output)
+				}
+			}
+			if strings.Join(got, " ") != c.tests {
+				t.Errorf("tests %v, want %s", got, c.tests)
+			}
+			if !strings.Contains(res.Tests[0].Stderr, c.stderr) {
+				t.Errorf("stderr %q does not mention %q", res.Tests[0].Stderr, c.stderr)
+			}
+		})
+	}
+	t.Run("syntax error", func(t *testing.T) {
+		res := run(t, j, Request{Language: "python", Source: "def double(x)\n    return 2", UnitTests: pythonUnitTests, Tests: names})
+		expect(t, res, CE)
+		if !strings.Contains(res.CompileOutput, "solution.py\", line 1") {
+			t.Fatalf("compile output does not point at the submission: %s", res.CompileOutput)
+		}
+	})
 }
 
 func TestIntegrationLargeInput(t *testing.T) {

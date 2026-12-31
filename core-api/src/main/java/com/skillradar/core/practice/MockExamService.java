@@ -3,6 +3,7 @@ package com.skillradar.core.practice;
 import java.sql.Array;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -89,9 +90,15 @@ public class MockExamService {
                 .param(userId).update();
     }
 
-    /** company: null or blank for none. */
-    public Exam start(long userId, int questions, int minutes, Set<String> focus, String company) {
+    /**
+     * company: null or blank for none. onlyCompany: draw only from problems reported at that company, instead of
+     * from the whole bank with its favourite topics counting more.
+     */
+    public Exam start(long userId, int questions, int minutes, Set<String> focus, String company, boolean onlyCompany) {
         String forCompany = company == null || company.isBlank() ? null : company.strip();
+        if (onlyCompany && forCompany == null) {
+            throw new IllegalArgumentException("name the company to take problems from");
+        }
         if (forCompany != null && forCompany.length() > OaProfileService.MAX_COMPANY) {
             throw new IllegalArgumentException("company name is too long");
         }
@@ -111,7 +118,7 @@ public class MockExamService {
         finishExpired(userId);
         Long id;
         try {
-            id = tx.execute(s -> create(userId, questions, minutes, focus, forCompany, ratings));
+            id = tx.execute(s -> create(userId, questions, minutes, focus, forCompany, onlyCompany, ratings));
         } catch (DuplicateKeyException e) { // a concurrent start won the one-active-exam index
             throw new Conflict("finish your current mock exam first");
         }
@@ -119,7 +126,7 @@ public class MockExamService {
     }
 
     private long create(long userId, int questions, int minutes, Set<String> focus, String company,
-            Map<String, Double> ratings) {
+            boolean onlyCompany, Map<String, Double> ratings) {
         if (db.sql("SELECT 1 FROM practice.mock_exams WHERE user_id = ? AND finished_at IS NULL")
                 .param(userId).query().listOfRows().size() > 0) {
             throw new Conflict("finish your current mock exam first");
@@ -131,10 +138,12 @@ public class MockExamService {
                         WHERE p.status = 'published' AND p.origin <> 'external' AND cardinality(p.tags) > 0
                           AND EXISTS (SELECT 1 FROM practice.test_cases t WHERE t.problem_id = p.id)
                           AND NOT EXISTS (SELECT 1 FROM practice.problem_progress g
-                                          WHERE g.problem_id = p.id AND g.user_id = ? AND g.solved_at IS NOT NULL)
+                                          WHERE g.problem_id = p.id AND g.user_id = :user AND g.solved_at IS NOT NULL)
                           AND NOT EXISTS (SELECT 1 FROM practice.submissions s
-                                          WHERE s.problem_id = p.id AND s.user_id = ? AND s.verdict = 'AC')""")
-                .params(userId, userId)
+                                          WHERE s.problem_id = p.id AND s.user_id = :user AND s.verdict = 'AC')
+                          AND (NOT :only OR EXISTS (SELECT 1 FROM practice.problem_companies c WHERE c.problem_id = p.id
+                                                    AND c.company_key = practice.company_key(:company)))""")
+                .param("user", userId).param("only", onlyCompany).param("company", company, Types.VARCHAR)
                 .query((rs, i) -> new Candidate(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
                         strings(rs.getArray(5)), rs.getDouble(6), true, null, null))
                 .list();
@@ -144,13 +153,15 @@ public class MockExamService {
                         SELECT ep.problem_id FROM practice.mock_exam_problems ep
                         JOIN practice.mock_exams e ON e.id = ep.exam_id WHERE e.user_id = ?""")
                 .params(userId, userId).query(Long.class).list());
+        // A company's own problems already have its mix of topics; weighing them again would drop some.
         List<Candidate> picks = MockExamComposer.compose(questions, candidates, ratings, focus, seen,
-                company == null ? Map.of()
+                company == null || onlyCompany ? Map.of()
                         : profiles.profile(company).map(OaProfileService.Profile::weights).orElse(Map.of()));
         if (picks.size() < questions) {
+            String where = (onlyCompany ? " from " + company : "") + (onlyCompany && focus.isEmpty() ? "" : " for these topics");
             throw new Conflict(picks.isEmpty()
-                    ? "no unsolved problems left for these topics"
-                    : "only %d unsolved problems left for these topics; ask for fewer questions".formatted(picks.size()));
+                    ? "no unsolved problems left" + where
+                    : "only %d unsolved problems left%s; ask for fewer questions".formatted(picks.size(), where));
         }
         long id = db.sql("""
                         INSERT INTO practice.mock_exams (user_id, minutes, focus, company, ends_at)

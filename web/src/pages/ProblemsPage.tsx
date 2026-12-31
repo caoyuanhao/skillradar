@@ -4,6 +4,7 @@ import {
   PAGE_SIZE,
   type ProblemFilters,
   type ProblemSummary,
+  useProblemCompanies,
   useProblemTags,
   useProblems,
 } from '../api/practice'
@@ -51,9 +52,22 @@ function StatusMark({ s }: { s: ProblemSummary['status'] }) {
   return <span className="mark" aria-hidden />
 }
 
+const NAMES_SHOWN = 3
+
+function Companies({ names }: { names: string[] }) {
+  const more = names.length - NAMES_SHOWN
+  return (
+    <span title={more > 0 ? names.join(', ') : undefined}>
+      {names.slice(0, NAMES_SHOWN).join(', ')}
+      {more > 0 && ` +${more}`}
+    </span>
+  )
+}
+
 function filtersFrom(p: URLSearchParams): ProblemFilters {
   return {
     tag: p.get('tag') ?? '',
+    company: p.get('company') ?? '',
     difficulty: (p.get('difficulty') ?? '') as ProblemFilters['difficulty'],
     kind: (p.get('kind') ?? '') as ProblemFilters['kind'],
     status: (p.get('status') ?? '') as ProblemFilters['status'],
@@ -67,6 +81,7 @@ export default function ProblemsPage() {
   const f = filtersFrom(params)
   const { status: auth } = useAuth()
   const tags = useProblemTags()
+  const companies = useProblemCompanies().data ?? []
   const list = useProblems(auth === 'signed-in' ? f : { ...f, status: '' })
   const tagName = new Map(tags.data?.map((t) => [t.slug, t.name]))
 
@@ -96,6 +111,14 @@ export default function ProblemsPage() {
           options={[['', 'All topics'], ...(tags.data ?? []).map((t) => [t.slug, `${t.name} (${t.problems})`] as const)]}
           onChange={(tag) => set({ tag })}
         />
+        {companies.length > 0 && (
+          <Select
+            label="Reported at"
+            value={f.company}
+            options={[['', 'Any company'], ...companies.map((c) => [c.name, `${c.name} (${c.problems})`] as const)]}
+            onChange={(company) => set({ company })}
+          />
+        )}
         <Segmented label="Difficulty" value={f.difficulty} options={DIFFICULTIES} onChange={(d) => set({ difficulty: d as Difficulty | '' })} />
         <Segmented label="Where" value={f.kind} options={KINDS} onChange={(kind) => set({ kind })} />
         {auth === 'signed-in' && <Segmented label="Progress" value={f.status} options={STATUSES} onChange={(status) => set({ status })} />}
@@ -116,7 +139,8 @@ export default function ProblemsPage() {
                 <th>Problem</th>
                 <th>Difficulty</th>
                 <th>Topics</th>
-                <th>Where</th>
+                {companies.length > 0 && <th className="wide-only">Reported at</th>}
+                <th className="wide-only">Where</th>
               </tr>
             </thead>
             <tbody>
@@ -141,7 +165,12 @@ export default function ProblemsPage() {
                     <DifficultyBadge d={p.difficulty} />
                   </td>
                   <td className="small muted">{p.tags.map((t) => tagName.get(t) ?? t).join(', ')}</td>
-                  <td className="small muted">{p.judgeable ? 'Judge here' : (p.sourceLabel ?? 'External')}</td>
+                  {companies.length > 0 && (
+                    <td className="small muted wide-only">
+                      <Companies names={p.companies} />
+                    </td>
+                  )}
+                  <td className="small muted wide-only">{p.judgeable ? 'Judge here' : (p.sourceLabel ?? 'External')}</td>
                 </tr>
               ))}
             </tbody>

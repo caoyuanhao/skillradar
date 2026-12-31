@@ -5,6 +5,7 @@ import {
   type Exam,
   type ExamProblem,
   useActiveExam,
+  useCompanyProblems,
   useExam,
   useExams,
   useFinishExam,
@@ -18,7 +19,7 @@ import { clock, pct } from '../lib/format'
 import { DifficultyBadge } from './ProblemsPage'
 
 const QUESTIONS = [1, 2, 3, 4]
-const MINUTES = [30, 45, 60, 90, 120]
+const MINUTES = [30, 45, 60, 70, 75, 90, 120]
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -45,7 +46,7 @@ function ActiveExam({ exam, fetchedAt }: { exam: Exam; fetchedAt: number }) {
             Mock exam · <ExamClock exam={exam} fetchedAt={fetchedAt} /> left
           </h1>
           <p className="muted">
-            {exam.company && `Topics for ${exam.company}. `}
+            {exam.company && `For ${exam.company}. `}
             {exam.problems.length} problems, easiest first. Each scores by the share of tests your best submission
             passes. Submissions made before time is up count.
           </p>
@@ -182,6 +183,8 @@ function StartForm() {
   const [company, setCompany] = useState(params.get('company') ?? '')
   const [checked, setChecked] = useState(company) // looked up once typing pauses at a blur or Enter
   const profile = useOaProfile(checked).data
+  const own = useCompanyProblems(checked).data ?? 0
+  const [onlyOwn, setOnlyOwn] = useState(false)
   const real = checked.trim() !== '' && profile && (profile.questions != null || profile.minutes != null)
   return (
     <Card title="New mock exam">
@@ -217,7 +220,12 @@ function StartForm() {
             ))}
           </select>
         </label>
-        <div onBlur={() => setChecked(company)}>
+        <div
+          onBlur={() => {
+            if (company !== checked) setOnlyOwn(false)
+            setChecked(company)
+          }}
+        >
           <CompanyInput label="For a company (optional)" value={company} onChange={setCompany} placeholder="e.g. Stripe" />
         </div>
       </div>
@@ -228,6 +236,14 @@ function StartForm() {
           {profile.minutes != null && `${profile.minutes} min`} (median of {profile.reports}).
         </p>
       )}
+      {own > 0 && (
+        <label className="small check-line">
+          <input type="checkbox" checked={onlyOwn} onChange={(e) => setOnlyOwn(e.target.checked)} />
+          <span>
+            Only problems reported at {checked.trim()} ({own} in the bank)
+          </span>
+        </label>
+      )}
       <p className="small muted">
         Unsolved problems you haven't seen, picked for your weakest topics (or the one you choose) and ordered easy to
         hard. With a company, topics its <Link to="/me/oa">OAs ask more often</Link> count more. The clock starts when you press Start.
@@ -236,7 +252,15 @@ function StartForm() {
         type="button"
         className="primary"
         disabled={start.isPending}
-        onClick={() => start.mutate({ questions, minutes, focus: focus ? [focus] : [], ...(company.trim() && { company: company.trim() }) })}
+        onClick={() =>
+          start.mutate({
+            questions,
+            minutes,
+            focus: focus ? [focus] : [],
+            ...(company.trim() && { company: company.trim() }),
+            ...(own > 0 && onlyOwn && { onlyCompany: true }),
+          })
+        }
       >
         Start
       </button>

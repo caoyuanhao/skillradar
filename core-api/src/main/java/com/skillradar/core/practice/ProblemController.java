@@ -31,17 +31,24 @@ public class ProblemController {
         return problems.tags();
     }
 
+    /** Companies to filter by; empty when no problem has a company label. */
+    @GetMapping("/api/v1/problem-companies")
+    public List<ProblemService.Company> companies() {
+        return problems.companies();
+    }
+
     @GetMapping("/api/v1/problems")
     public ProblemService.Page list(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) String tag,
+            @RequestParam(required = false) String company,
             @RequestParam(required = false) String difficulty,
             @RequestParam(required = false) String kind,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size) {
-        return problems.list(uid(jwt), tag, difficulty, kind, q, status, page, size);
+        return problems.list(uid(jwt), tag, company, difficulty, kind, q, status, page, size);
     }
 
     @GetMapping("/api/v1/problems/{slug}")

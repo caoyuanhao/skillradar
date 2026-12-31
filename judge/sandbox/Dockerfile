@@ -1,5 +1,5 @@
 # Sandbox image: language toolchains plus sandbox-runner as the entrypoint.
-# Build context is judge/:  docker build -f sandbox/Dockerfile -t skillradar/judge-sandbox:1 .
+# Build context is judge/:  docker build -f sandbox/Dockerfile -t skillradar/judge-sandbox:2 .
 FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum* ./

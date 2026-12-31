@@ -32,6 +32,7 @@ const problem: ProblemDetail = {
   title: 'Matching Crate Pairs',
   difficulty: 'easy',
   tags: ['arrays-hashing'],
+  companies: [],
   origin: 'manual',
   externalUrl: null,
   sourceLabel: null,
@@ -41,7 +42,9 @@ const problem: ProblemDetail = {
   timeLimitMs: 1000,
   memoryLimitMb: 256,
   checker: 'tokens',
+  starter: null,
   samples: [{ input: '5 6\n1 5 3 3 2\n', output: '2\n' }],
+  visibleTests: [],
   hiddenTests: 11,
   languages: [
     { id: 'cpp', name: 'C++ (g++ 14)', timeLimit: '1000 ms' },
@@ -50,6 +53,20 @@ const problem: ProblemDetail = {
   ],
   recentSubmissions: [],
   retired: false,
+}
+
+// Solved by completing a class; unit tests judge it.
+const unitProblem: ProblemDetail = {
+  ...problem,
+  tags: ['design'],
+  companies: ['Hooli', 'Acme'],
+  origin: 'imported',
+  statement: '## Level 1\n\n| Call | Result |\n|---|---|\n| `get("a")` | `None` |',
+  starter: 'class Store:\n    def get(self, key: str) -> int | None:\n        raise NotImplementedError\n',
+  samples: [],
+  visibleTests: ['TestLevel1.test_get', 'TestLevel1.test_set', 'TestLevel2.test_scan'],
+  hiddenTests: 0,
+  languages: [{ id: 'python', name: 'Python 3.13', timeLimit: '10000 ms' }],
 }
 
 const summary = (over: Partial<Submission> = {}): Submission => ({
@@ -143,6 +160,74 @@ describe('ProblemPage', () => {
     expect(screen.getByText(/Judged on 1 sample and 11 hidden tests/)).toBeTruthy()
     expect(await screen.findByText(/Arrays & hashing/)).toBeTruthy() // tag name, not slug
     expect(editor().value).toContain('#include <bits/stdc++.h>')
+  })
+
+  it('opens unit-tested problems with their starter code, in their language', async () => {
+    localStorage.setItem('skillradar:language', 'cpp') // used last, but this problem is Python only
+    server.handle = routes(unitProblem)
+    await renderPage()
+    expect(await screen.findByText(/10000 ms · 256 MB · reported at Hooli, Acme/)).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Result' })).toBeTruthy()
+    expect(screen.getByRole('cell', { name: 'get("a")' })).toBeTruthy()
+    expect(editor().value).toBe(unitProblem.starter)
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('python')
+    expect(screen.getByText(/keep its names and parameters/)).toBeTruthy()
+    expect(screen.queryByText(/Read standard input/)).toBeNull()
+    expect(screen.getByText('Judged on 3 visible tests')).toBeTruthy()
+    expect(screen.getByText('TestLevel2.test_scan')).toBeTruthy()
+
+    const user = userEvent.setup()
+    await user.type(editor(), '# mine')
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(editor().value).toBe(unitProblem.starter)
+    expect(localStorage.getItem('skillradar:language')).toBe('cpp') // the preference stays
+  })
+
+  it('names visible unit tests and counts them per level', async () => {
+    const test = (id: number, name: string, verdict: 'AC' | 'WA') =>
+      ({ id, name, verdict, timeMs: 40, memoryKb: 12_000, sample: true, ...(verdict === 'WA' && { reason: 'an assertion failed', stderr: 'AssertionError: 1 != 2' }) })
+    submission = detail({
+      status: 'done',
+      verdict: 'WA',
+      passed: 2,
+      total: 3,
+      results: [test(1, 'TestLevel1.test_get', 'AC'), test(2, 'TestLevel1.test_set', 'AC'), test(3, 'TestLevel2.test_scan', 'WA')],
+    })
+    server.handle = routes({ ...unitProblem, recentSubmissions: [summary({ status: 'done', verdict: 'WA' })] })
+    await renderPage()
+    const panel = (await screen.findByText('2/3 tests')).closest('.result') as HTMLElement
+    expect(within(panel).getByText('Level1').textContent).toBe('Level1 2/2')
+    expect(within(panel).getByText('Level2').textContent).toBe('Level2 0/1')
+    const failed = within(panel).getByText('TestLevel2.test_scan').closest('li') as HTMLElement
+    expect(within(failed).getByLabelText('stderr').textContent).toBe('AssertionError: 1 != 2')
+    expect(screen.queryByText(/not run/)).toBeNull()
+  })
+
+  it('counts tests that never ran, and says why', async () => {
+    const slow = { id: 1, name: 'TestLevel1.test_get', verdict: 'TLE' as const, timeMs: 10_010, memoryKb: 12_000, sample: true }
+    submission = detail({ status: 'done', verdict: 'TLE', passed: 0, total: 3, results: [slow] })
+    const recentSubmissions = [summary({ status: 'done', verdict: 'TLE' })]
+    server.handle = routes({ ...unitProblem, recentSubmissions })
+    await renderPage()
+    const panel = (await screen.findByText('0/3 tests')).closest('.result') as HTMLElement
+    expect(within(panel).getByText('Level1').textContent).toBe('Level1 0/2')
+    expect(within(panel).getByText('Level2').textContent).toBe('Level2 0/1')
+    expect(within(panel).getByText(/^2 more tests were not run/)).toBeTruthy()
+
+    // With hidden tests the levels can't be counted from here.
+    cleanup()
+    server.handle = routes({ ...unitProblem, hiddenTests: 1, recentSubmissions })
+    await renderPage()
+    await screen.findByText('0/3 tests')
+    expect(screen.queryByText('Level1')).toBeNull()
+
+    // Ordinary problems stop at the first failure: nothing to explain.
+    cleanup()
+    server.handle = routes({ ...problem, recentSubmissions })
+    await renderPage()
+    await screen.findByText('0/3 tests')
+    expect(screen.queryByText(/not run/)).toBeNull()
   })
 
   it('marks generated problems and only those', async () => {

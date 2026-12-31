@@ -41,6 +41,7 @@ const (
 	MaxSourceBytes     = 64 << 10
 	MaxTests           = 200
 	MaxTestDataBytes   = 32 << 20
+	MaxUnitTestBytes   = 256 << 10
 	DefaultTimeMillis  = 1000
 	MinTimeMillis      = 100
 	MaxTimeMillis      = 10_000
@@ -50,6 +51,11 @@ const (
 	outputPreviewBytes = 1 << 10
 	stderrPreviewBytes = 2 << 10
 )
+
+// maxOverLimit is how many tests may run out of time or memory before RunAll
+// gives up on the rest: an endless loop would otherwise hold a worker for the
+// full time limit of every test.
+const maxOverLimit = 3
 
 // TestCase is one input and its expected output.
 type TestCase struct {
@@ -66,13 +72,21 @@ type Request struct {
 	TimeLimitMillis int64        `json:"timeLimitMillis,omitempty"`
 	MemoryLimitMB   int64        `json:"memoryLimitMB,omitempty"`
 	Checker         checker.Spec `json:"checker"`
-	// RunAll keeps going after the first failing test (default: stop).
+	// UnitTests is a test file that judges Source, which is then a module with
+	// a function or a class instead of a program. Each test's input names one
+	// test of the file (Python: "Class.test_method") and has no expected
+	// output; Checker is not used. The file runs next to the submission, which
+	// could read it: fine for practice, not for ranking people.
+	UnitTests string `json:"unitTests,omitempty"`
+	// RunAll keeps going after the first failing test (default: stop), until
+	// maxOverLimit tests ran out of time or memory.
 	RunAll bool `json:"runAll,omitempty"`
 }
 
 // Validate checks the request and fills defaults.
 func (r *Request) Validate() error {
-	if _, ok := Languages[r.Language]; !ok {
+	lang, ok := Languages[r.Language]
+	if !ok {
 		return fmt.Errorf("unsupported language %q", r.Language)
 	}
 	if strings.TrimSpace(r.Source) == "" {
@@ -90,6 +104,19 @@ func (r *Request) Validate() error {
 	}
 	if total > MaxTestDataBytes {
 		return fmt.Errorf("test data is larger than %d bytes", MaxTestDataBytes)
+	}
+	if r.UnitTests != "" {
+		if lang.UnitTests == nil {
+			return fmt.Errorf("unit tests are not supported in %s", lang.Name)
+		}
+		if len(r.UnitTests) > MaxUnitTestBytes {
+			return fmt.Errorf("the unit test file is larger than %d bytes", MaxUnitTestBytes)
+		}
+		for _, t := range r.Tests {
+			if strings.TrimSpace(t.Input) == "" || t.Expected != "" {
+				return errors.New("a unit test has its name as input and no expected output")
+			}
+		}
 	}
 	if r.TimeLimitMillis == 0 {
 		r.TimeLimitMillis = DefaultTimeMillis
@@ -141,7 +168,7 @@ type Result struct {
 
 // Config tunes the sandbox.
 type Config struct {
-	Image     string  // sandbox image, e.g. skillradar/judge-sandbox:1
+	Image     string  // sandbox image, e.g. skillradar/judge-sandbox:2
 	Workers   int     // concurrent containers
 	PidsLimit int64   // processes and threads per container
 	CPUs      float64 // CPU share per container
@@ -248,6 +275,10 @@ func (j *Judge) run(ctx context.Context, req Request) Result {
 		run.MemoryKB = req.MemoryLimitMB * 1024
 	}
 	spec := protocol.Spec{SourceFile: lang.SourceFile, Source: req.Source, Compile: lang.Compile, Run: run}
+	if u := lang.UnitTests; req.UnitTests != "" {
+		spec.SourceFile, spec.Compile = u.SourceFile, u.Compile
+		spec.Files = map[string]string{lang.SourceFile: u.Main, u.TestFile: req.UnitTests}
+	}
 	for i, t := range req.Tests {
 		spec.Tests = append(spec.Tests, protocol.Test{ID: i + 1, Input: t.Input})
 	}
@@ -301,6 +332,7 @@ func (j *Judge) run(ctx context.Context, req Request) Result {
 
 	dec := json.NewDecoder(pr)
 	finished := false
+	overLimit := 0
 read:
 	for {
 		var ev protocol.Event
@@ -318,9 +350,17 @@ read:
 			if ev.TestID < 1 || ev.TestID > len(req.Tests) {
 				return fail("runner reported unknown test %d", ev.TestID)
 			}
-			tr := judgeTest(ev, req.Tests[ev.TestID-1], lang, req.Checker)
+			var tr TestResult
+			if req.UnitTests != "" {
+				tr = judgeUnitTest(ev, lang)
+			} else {
+				tr = judgeTest(ev, req.Tests[ev.TestID-1], lang, req.Checker)
+			}
 			res.Tests = append(res.Tests, tr)
-			if tr.Verdict != AC && !req.RunAll {
+			if tr.Verdict == TLE || tr.Verdict == MLE {
+				overLimit++
+			}
+			if tr.Verdict != AC && (!req.RunAll || overLimit == maxOverLimit) {
 				_ = j.docker.Kill(ctx, id)
 				finished = true
 				break read
@@ -399,6 +439,19 @@ func judgeTest(ev protocol.Event, tc TestCase, lang *Language, chk checker.Spec)
 		}
 	default:
 		tr.Verdict, tr.Reason = SE, "runner: "+string(ev.Status)
+	}
+	return tr
+}
+
+// judgeUnitTest reads the answer of UnitTests.Main.
+func judgeUnitTest(ev protocol.Event, lang *Language) TestResult {
+	tr := judgeTest(ev, TestCase{Expected: "ok"}, lang, checker.Spec{})
+	tr.Output = "" // Main's answer, not something the submission printed
+	switch {
+	case tr.Verdict == WA:
+		tr.Reason = "an assertion failed"
+	case tr.Verdict == RE && ev.Signal == "" && ev.ExitCode == 1:
+		tr.Reason = "raised an exception"
 	}
 	return tr
 }

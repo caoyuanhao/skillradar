@@ -172,6 +172,31 @@ class MockExamFlowTest extends IntegrationTest {
     }
 
     @Test
+    void anExamCanTakeOnlyACompanysProblems() throws Exception {
+        String company = "Zeta " + UUID.randomUUID().toString().substring(0, 8);
+        long theirs = problem("hard", "tries");
+        long alsoTheirs = problem("easy", "design");
+        problem("easy", "tries"); // an easier choice, but not reported there
+        for (long p : List.of(theirs, alsoTheirs)) {
+            jdbc.sql("INSERT INTO practice.problem_companies (problem_id, company) VALUES (?, ?)").params(p, company).update();
+        }
+        String who = "\"company\":\"%s\",\"onlyCompany\":true".formatted(company.toUpperCase());
+        MvcResult tooMany = start("{\"questions\":3," + who + "}");
+        assertThat(tooMany.getResponse().getStatus()).isEqualTo(409);
+        assertThat((String) read(tooMany, "$.detail")).isEqualTo(
+                "only 2 unsolved problems left from %s; ask for fewer questions".formatted(company.toUpperCase()));
+        assertThat((String) read(start("{\"questions\":1,\"focus\":[\"math\"]," + who + "}"), "$.detail"))
+                .isEqualTo("no unsolved problems left from %s for these topics".formatted(company.toUpperCase()));
+        assertThat(start("{\"questions\":1,\"onlyCompany\":true}").getResponse().getStatus()).isEqualTo(400);
+
+        MvcResult s = start("{\"questions\":2," + who + "}");
+        assertThat(s.getResponse().getStatus()).isEqualTo(201);
+        List<Number> ids = read(s, "$.problems[*].problemId");
+        assertThat(ids).extracting(Number::longValue).containsExactly(alsoTheirs, theirs);
+        assertThat((String) read(s, "$.company")).isEqualTo(company.toUpperCase());
+    }
+
+    @Test
     void solvedProblemsAreLeftOutAndExamsArePrivate() throws Exception {
         long solved = problem("easy", "bit-manipulation");
         long fresh = problem("medium", "bit-manipulation");

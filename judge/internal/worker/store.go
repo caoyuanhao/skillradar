@@ -35,7 +35,8 @@ type Job struct {
 	ProblemID    int64
 	Attempt      int
 	Request      sandbox.Request
-	Samples      map[int]bool // test ID (1-based) -> is a sample
+	Samples      map[int]bool   // test ID (1-based) -> is a sample
+	Names        map[int]string // names of the sample unit tests, by test ID
 }
 
 // Claim moves a queued submission to running and loads its problem and
@@ -48,7 +49,7 @@ func (s *Store) Claim(ctx context.Context, id int64) (*Job, error) {
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
 
-	j := &Job{SubmissionID: id, Samples: map[int]bool{}}
+	j := &Job{SubmissionID: id, Samples: map[int]bool{}, Names: map[int]string{}}
 	var checkerJSON []byte
 	err = tx.QueryRow(ctx, `
 		UPDATE practice.submissions s
@@ -56,15 +57,19 @@ func (s *Store) Claim(ctx context.Context, id int64) (*Job, error) {
 		FROM practice.problems p
 		WHERE s.id = $1 AND s.status = 'queued' AND p.id = s.problem_id
 		RETURNING s.user_id, s.problem_id, s.attempts, s.language, s.source,
-		          p.time_limit_ms, p.memory_limit_mb, p.checker`, id).
+		          p.time_limit_ms, p.memory_limit_mb, p.checker,
+		          coalesce((SELECT u.tests FROM practice.unit_tests u WHERE u.problem_id = p.id), '')`, id).
 		Scan(&j.UserID, &j.ProblemID, &j.Attempt, &j.Request.Language, &j.Request.Source,
-			&j.Request.TimeLimitMillis, &j.Request.MemoryLimitMB, &checkerJSON)
+			&j.Request.TimeLimitMillis, &j.Request.MemoryLimitMB, &checkerJSON, &j.Request.UnitTests)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("claim %d: %w", id, err)
 	}
+	// The unit tests of a problem in several levels are its scale: users need
+	// to see which levels work, not only the first test that fails.
+	j.Request.RunAll = j.Request.UnitTests != ""
 	var chk checker.Spec
 	if len(checkerJSON) > 0 {
 		if err := json.Unmarshal(checkerJSON, &chk); err != nil {
@@ -87,6 +92,9 @@ func (s *Store) Claim(ctx context.Context, id int64) (*Job, error) {
 		}
 		j.Request.Tests = append(j.Request.Tests, tc)
 		j.Samples[len(j.Request.Tests)] = sample
+		if sample && j.Request.UnitTests != "" {
+			j.Names[len(j.Request.Tests)] = tc.Input
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -95,9 +103,11 @@ func (s *Store) Claim(ctx context.Context, id int64) (*Job, error) {
 }
 
 // TestSummary is what users see of one test. Hidden tests report only the
-// verdict and resources: output or stderr would reveal their input.
+// verdict and resources: output, stderr or a unit test's name would reveal
+// what they check.
 type TestSummary struct {
 	ID         int             `json:"id"`
+	Name       string          `json:"name,omitempty"`
 	Verdict    sandbox.Verdict `json:"verdict"`
 	TimeMillis int64           `json:"timeMs"`
 	MemoryKB   int64           `json:"memoryKb"`
@@ -108,12 +118,12 @@ type TestSummary struct {
 }
 
 // Summaries converts sandbox results for storage.
-func Summaries(res sandbox.Result, samples map[int]bool) []TestSummary {
+func (j *Job) Summaries(res sandbox.Result) []TestSummary {
 	out := make([]TestSummary, 0, len(res.Tests))
 	for _, t := range res.Tests {
-		s := TestSummary{ID: t.ID, Verdict: t.Verdict, TimeMillis: t.TimeMillis, MemoryKB: t.MemoryKB, Sample: samples[t.ID]}
+		s := TestSummary{ID: t.ID, Verdict: t.Verdict, TimeMillis: t.TimeMillis, MemoryKB: t.MemoryKB, Sample: j.Samples[t.ID]}
 		if s.Sample {
-			s.Reason, s.Output, s.Stderr = t.Reason, t.Output, t.Stderr
+			s.Name, s.Reason, s.Output, s.Stderr = j.Names[t.ID], t.Reason, t.Output, t.Stderr
 		} else if t.Verdict == sandbox.RE && t.Signal != "" {
 			s.Reason = t.Reason // "killed by SIGSEGV" says nothing about the input
 		}
@@ -125,7 +135,7 @@ func Summaries(res sandbox.Result, samples map[int]bool) []TestSummary {
 // Finish stores the verdict. It only applies to the attempt that claimed the
 // submission, so a worker that was presumed dead cannot overwrite a retry.
 func (s *Store) Finish(ctx context.Context, j *Job, res sandbox.Result) (bool, error) {
-	results, err := json.Marshal(Summaries(res, j.Samples))
+	results, err := json.Marshal(j.Summaries(res))
 	if err != nil {
 		return false, err
 	}

@@ -45,7 +45,7 @@ func main() {
 		os.Exit(1)
 	}
 	judge := sandbox.New(cli, sandbox.Config{
-		Image:   envOr("JUDGE_SANDBOX_IMAGE", "skillradar/judge-sandbox:1"),
+		Image:   envOr("JUDGE_SANDBOX_IMAGE", "skillradar/judge-sandbox:2"),
 		Workers: envInt("JUDGE_WORKERS", 2),
 	}, logger)
 	checkers = append(checkers, sandboxChecker{judge})

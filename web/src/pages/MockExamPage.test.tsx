@@ -67,6 +67,9 @@ vi.mock('../auth/session', async (orig) => ({
     if (path === '/api/v1/problem-tags') return [{ slug: 'graphs', name: 'Graphs', problems: 3 }]
     if (path.startsWith('/api/v1/oa/companies')) return [{ name: 'Acme', questions: 9, labelled: 3, lastReported: null }]
     if (path === '/api/v1/oa/profile?company=Acme') return { company: 'Acme', reports: 2, questions: 4, minutes: 70 }
+    if (path === '/api/v1/oa/profile?company=Hooli') return { company: 'Hooli', reports: 0, questions: null, minutes: null }
+    if (path === '/api/v1/problems?company=Acme&kind=practice&size=1') return { items: [], total: 0 }
+    if (path === '/api/v1/problems?company=Hooli&kind=practice&size=1') return { items: [], total: 7 }
     throw new Error(`unexpected ${method} ${path}`)
   }),
 }))
@@ -136,6 +139,33 @@ describe('MockExamsPage', () => {
         body: '{"questions":2,"minutes":60,"focus":[],"company":"Acme"}',
       }),
     )
+  })
+
+  it("can take only a company's own problems, if the bank has any", async () => {
+    await renderAt('/me/mock?company=Acme')
+    await screen.findByText(/Reported Acme OAs/)
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    cleanup()
+
+    await renderAt('/me/mock?company=Hooli')
+    const start = async () => {
+      state.calls.length = 0
+      await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+      await waitFor(() => expect(state.calls.some((c) => c.method === 'POST')).toBe(true))
+      return JSON.parse(state.calls.find((c) => c.method === 'POST')!.body!)
+    }
+    const box = await screen.findByRole('checkbox', { name: 'Only problems reported at Hooli (7 in the bank)' })
+    expect(await start()).toEqual({ questions: 2, minutes: 60, focus: [], company: 'Hooli' })
+    await userEvent.click(box)
+    expect(await start()).toEqual({ questions: 2, minutes: 60, focus: [], company: 'Hooli', onlyCompany: true })
+
+    // The tick was for Hooli: naming another company clears it.
+    const name = screen.getByRole('combobox', { name: 'For a company (optional)' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Acme')
+    await userEvent.tab()
+    await waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull())
+    expect(await start()).toEqual({ questions: 2, minutes: 60, focus: [], company: 'Acme' })
   })
 
   it('shows the exam in progress with a clock, and finishes after a second click', async () => {

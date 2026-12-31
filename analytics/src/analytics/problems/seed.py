@@ -53,6 +53,10 @@ import yaml
 from . import sandbox
 
 DEFAULT_DIR = Path(__file__).resolve().parents[4] / "data" / "problems"
+DEFAULT_DB = os.environ.get(
+    "DATABASE_URL", "postgresql://skillradar:skillradar@localhost:5432/skillradar"
+)
+DEFAULT_JUDGE = os.environ.get("JUDGE_URL", "http://localhost:8082")
 LANGUAGE_BY_SUFFIX = {".cpp": "cpp", ".java": "java", ".py": "python"}
 DIFFICULTIES = {"easy", "medium", "hard"}
 ORIGINS = {"manual", "generated"}
@@ -73,6 +77,14 @@ class Test:
 
 
 @dataclass
+class UnitTests:
+    """For a problem solved by completing a function or a class instead of writing a program."""
+
+    starter: str  # what the user begins with
+    tests: str  # a unittest file; each Test's input names one test of it
+
+
+@dataclass
 class Problem:
     slug: str
     title: str
@@ -86,10 +98,12 @@ class Problem:
     solution: Path | None = None
     origin: str = "manual"
     published: bool = True
+    unit: UnitTests | None = None
+    companies: list[str] = field(default_factory=list)
 
     @property
     def tests_hash(self) -> str:
-        h = hashlib.sha256()
+        h = hashlib.sha256(self.unit.tests.encode() if self.unit else b"")
         for t in self.tests:
             for part in (t.input, t.expected, "1" if t.sample else "0"):
                 h.update(len(part).to_bytes(8, "big"))
@@ -232,6 +246,8 @@ def _judge(
         "checker": problem.checker,
         "runAll": run_all,
     }
+    if problem.unit:
+        body["unitTests"] = problem.unit.tests
     req = urllib.request.Request(
         judge_url.rstrip("/") + "/v1/run",
         data=json.dumps(body).encode(),
@@ -281,8 +297,10 @@ def verify(problem: Problem, judge_url: str) -> dict:
 
 def upsert(conn: psycopg.Connection, p: Problem) -> str:
     row = conn.execute(
-        "SELECT id, tests_hash FROM practice.problems WHERE slug = %s", (p.slug,)
+        "SELECT id, tests_hash, origin FROM practice.problems WHERE slug = %s", (p.slug,)
     ).fetchone()
+    if row and row[2] != p.origin:
+        raise ProblemError(f"{p.slug}: the bank already has a problem of this name ({row[2]})")
     params = {
         "slug": p.slug,
         "title": p.title,
@@ -307,20 +325,37 @@ def upsert(conn: psycopg.Connection, p: Problem) -> str:
         ).fetchone()[0]
         action = "created"
     else:
-        pid, old_hash = row
+        pid = row[0]
+        action = "unchanged tests" if row[1] == p.tests_hash else "tests replaced"
+        # Problems withdrawn by hand stay withdrawn; imported ones follow their folder.
         conn.execute(
             """UPDATE practice.problems SET title = %(title)s, statement = %(statement)s,
                    difficulty = %(difficulty)s, tags = %(tags)s, time_limit_ms = %(tl)s,
                    memory_limit_mb = %(ml)s, checker = %(checker)s::jsonb,
-                   status = CASE WHEN status = 'retired' THEN status ELSE %(status)s END,
+                   status = CASE WHEN status = 'retired' AND origin <> 'imported' THEN status
+                       ELSE %(status)s END,
                    tests_hash = %(hash)s, updated_at = now()
                WHERE id = %(id)s""",
             params | {"id": pid},
         )
-        if old_hash == p.tests_hash:
-            return "unchanged tests"
-        conn.execute("DELETE FROM practice.test_cases WHERE problem_id = %s", (pid,))
-        action = "tests replaced"
+    if p.unit:
+        conn.execute(
+            """INSERT INTO practice.unit_tests (problem_id, language, starter, tests)
+               VALUES (%s, 'python', %s, %s)
+               ON CONFLICT (problem_id) DO UPDATE SET starter = EXCLUDED.starter,
+                   tests = EXCLUDED.tests""",
+            (pid, p.unit.starter, p.unit.tests),
+        )
+    conn.execute("DELETE FROM practice.problem_companies WHERE problem_id = %s", (pid,))
+    for company in p.companies:
+        conn.execute(
+            """INSERT INTO practice.problem_companies (problem_id, company) VALUES (%s, %s)
+               ON CONFLICT DO NOTHING""",
+            (pid, company),
+        )
+    if action == "unchanged tests":
+        return action
+    conn.execute("DELETE FROM practice.test_cases WHERE problem_id = %s", (pid,))
     with conn.cursor().copy(
         "COPY practice.test_cases (problem_id, ordinal, input, expected, is_sample) FROM STDIN"
     ) as copy:
@@ -383,13 +418,8 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--dir", type=Path, default=DEFAULT_DIR)
-    ap.add_argument(
-        "--db",
-        default=os.environ.get(
-            "DATABASE_URL", "postgresql://skillradar:skillradar@localhost:5432/skillradar"
-        ),
-    )
-    ap.add_argument("--judge", default=os.environ.get("JUDGE_URL", "http://localhost:8082"))
+    ap.add_argument("--db", default=DEFAULT_DB)
+    ap.add_argument("--judge", default=DEFAULT_JUDGE)
     ap.add_argument("--only", action="append", help="seed only this problem slug (repeatable)")
     ap.add_argument("--skip-verify", action="store_true", help="do not judge reference solutions")
     args = ap.parse_args(argv)

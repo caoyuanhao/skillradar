@@ -26,6 +26,10 @@ func TestValidateDefaultsAndBounds(t *testing.T) {
 		{Language: "cpp", Source: "x", Tests: r.Tests, MemoryLimitMB: 4096},
 		{Language: "cpp", Source: "x", Tests: r.Tests, Checker: checker.Spec{Mode: "regex"}},
 		{Language: "cpp", Source: "x", Tests: []TestCase{{strings.Repeat("1", MaxTestDataBytes), "1"}}},
+		{Language: "cpp", Source: "x", Tests: []TestCase{{"Test.test_a", ""}}, UnitTests: "x"}, // Python only
+		{Language: "python", Source: "x", Tests: []TestCase{{" ", ""}}, UnitTests: "x"},
+		{Language: "python", Source: "x", Tests: []TestCase{{"Test.test_a", "ok"}}, UnitTests: "x"},
+		{Language: "python", Source: "x", Tests: []TestCase{{"Test.test_a", ""}}, UnitTests: strings.Repeat("x", MaxUnitTestBytes+1)},
 	}
 	for i, b := range bad {
 		if b.Validate() == nil {
@@ -62,6 +66,30 @@ func TestJudgeTest(t *testing.T) {
 			}
 			if tr.Verdict != AC && tr.Verdict != TLE && tr.Verdict != MLE && tr.Reason == "" {
 				t.Fatal("failure without a reason")
+			}
+		})
+	}
+}
+
+func TestJudgeUnitTest(t *testing.T) {
+	cases := []struct {
+		name   string
+		ev     protocol.Event
+		want   Verdict
+		reason string
+	}{
+		{"passed", protocol.Event{Status: protocol.StatusOK, Stdout: "ok\n"}, AC, ""},
+		{"assertion", protocol.Event{Status: protocol.StatusOK, Stdout: "failed\n", Stderr: "AssertionError: 1 != 2"}, WA, "an assertion failed"},
+		{"exception", protocol.Event{Status: protocol.StatusRE, ExitCode: 1, Stderr: "KeyError: 3"}, RE, "raised an exception"},
+		{"out of memory", protocol.Event{Status: protocol.StatusRE, ExitCode: 1, Stderr: "MemoryError"}, MLE, ""},
+		{"killed", protocol.Event{Status: protocol.StatusRE, Signal: "SIGSEGV", ExitCode: -1}, RE, "killed by SIGSEGV"},
+		{"too slow", protocol.Event{Status: protocol.StatusTLE}, TLE, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tr := judgeUnitTest(c.ev, Languages["python"])
+			if tr.Verdict != c.want || tr.Reason != c.reason || tr.Output != "" || tr.Stderr != c.ev.Stderr {
+				t.Fatalf("%+v", tr)
 			}
 		})
 	}

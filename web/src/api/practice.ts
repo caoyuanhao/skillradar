@@ -22,7 +22,9 @@ export interface ProblemSummary {
   title: string
   difficulty: Difficulty
   tags: string[]
-  origin: 'manual' | 'generated' | 'external'
+  /** Whose OAs it was reported in, if known. */
+  companies: string[]
+  origin: 'manual' | 'generated' | 'external' | 'imported'
   externalUrl: string | null
   sourceLabel: string | null
   judgeable: boolean
@@ -54,6 +56,8 @@ export interface Submission {
 
 export interface TestResult {
   id: number
+  /** Visible unit tests only, e.g. "TestLevel1.test_example". */
+  name?: string
   verdict: Verdict
   timeMs: number
   memoryKb: number
@@ -75,7 +79,12 @@ export interface ProblemDetail extends ProblemSummary {
   timeLimitMs: number | null
   memoryLimitMb: number | null
   checker: string | null
+  /** The function or class to complete when unit tests judge the problem; null for whole programs. */
+  starter: string | null
+  /** Whole programs only. */
   samples: { input: string; output: string }[]
+  /** Unit tests whose names and errors the user sees. */
+  visibleTests: string[]
   hiddenTests: number
   languages: { id: Language; name: string; timeLimit: string }[]
   recentSubmissions: Submission[]
@@ -85,6 +94,7 @@ export interface ProblemDetail extends ProblemSummary {
 
 export interface ProblemFilters {
   tag: string
+  company: string
   difficulty: Difficulty | ''
   kind: 'practice' | 'external' | ''
   status: 'solved' | 'attempted' | 'todo' | ''
@@ -108,6 +118,7 @@ export const PAGE_SIZE = 50
 export function problemQuery(f: ProblemFilters): string {
   const p = new URLSearchParams()
   if (f.tag) p.set('tag', f.tag)
+  if (f.company) p.set('company', f.company)
   if (f.difficulty) p.set('difficulty', f.difficulty)
   if (f.kind) p.set('kind', f.kind)
   if (f.status) p.set('status', f.status)
@@ -121,6 +132,27 @@ export function useProblemTags() {
   return useQuery({
     queryKey: ['practice', 'tags'],
     queryFn: () => apiJson<ProblemTag[]>('/api/v1/problem-tags'),
+    staleTime: 5 * 60_000,
+  })
+}
+
+/** Companies that label at least one problem. */
+export function useProblemCompanies() {
+  return useQuery({
+    queryKey: ['practice', 'companies'],
+    queryFn: () => apiJson<{ name: string; problems: number }[]>('/api/v1/problem-companies'),
+    staleTime: 5 * 60_000,
+  })
+}
+
+/** How many problems judged here are labelled with this company. Disabled while it is blank. */
+export function useCompanyProblems(company: string) {
+  const name = company.trim()
+  return useQuery({
+    queryKey: ['practice', 'company', name.toLowerCase()],
+    queryFn: async () =>
+      (await apiJson<ProblemPage>(`/api/v1/problems?company=${encodeURIComponent(name)}&kind=practice&size=1`)).total,
+    enabled: name !== '',
     staleTime: 5 * 60_000,
   })
 }
@@ -426,8 +458,14 @@ export function useExams() {
 export function useStartExam() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (b: { questions: number; minutes: number; focus: string[]; company?: string }) =>
-      apiJson<Exam>('/api/v1/mock-exams', jsonBody('POST', b)),
+    mutationFn: (b: {
+      questions: number
+      minutes: number
+      focus: string[]
+      company?: string
+      /** Take only problems labelled with the company, instead of weighing topics by its OAs. */
+      onlyCompany?: boolean
+    }) => apiJson<Exam>('/api/v1/mock-exams', jsonBody('POST', b)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['me', 'exam'] }),
   })
 }

@@ -133,6 +133,17 @@ class SubmissionFlowTest extends IntegrationTest {
     }
 
     @Test
+    void unitTestedProblemsTakeOnlyTheirLanguage() throws Exception {
+        long p = problem("manual", "published", 1);
+        jdbc.sql("INSERT INTO practice.unit_tests (problem_id, language, starter, tests) VALUES (?, 'python', 'x', 'y')")
+                .param(p).update();
+        MvcResult cpp = submit(p, "cpp", "int main(){}");
+        assertThat(cpp.getResponse().getStatus()).isEqualTo(400);
+        assertThat((String) read(cpp, "$.detail")).isEqualTo("this problem is solved in python");
+        assertThat(submit(p, "python", "def f(): pass").getResponse().getStatus()).isEqualTo(202);
+    }
+
+    @Test
     void limitsPendingSubmissions() throws Exception {
         long p = problem("manual", "published", 1);
         for (int i = 0; i < 3; i++) {

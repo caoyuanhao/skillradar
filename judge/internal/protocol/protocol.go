@@ -4,16 +4,19 @@
 // The judge writes one Spec as JSON to the container's stdin and reads one
 // Event per line from its stdout. Expected outputs never enter the sandbox:
 // the runner reports what the program printed and the judge compares it
-// outside, so a submission cannot read the answers.
+// outside, so a submission cannot read the answers. Unit tests are the
+// exception: they carry their answers and run next to the submission.
 package protocol
 
 // Spec is everything the runner needs for one submission.
 type Spec struct {
-	SourceFile string   `json:"sourceFile"` // written under WorkDir
-	Source     string   `json:"source"`     // program text
-	Compile    *Command `json:"compile,omitempty"`
-	Run        Command  `json:"run"`
-	Tests      []Test   `json:"tests"`
+	SourceFile string `json:"sourceFile"` // written under WorkDir
+	Source     string `json:"source"`     // program text
+	// Files are written next to the source: name -> text.
+	Files   map[string]string `json:"files,omitempty"`
+	Compile *Command          `json:"compile,omitempty"`
+	Run     Command           `json:"run"`
+	Tests   []Test            `json:"tests"`
 }
 
 // Command is a program to execute with its limits.

@@ -25,7 +25,7 @@ import json
 import os
 import subprocess
 
-IMAGE = os.environ.get("JUDGE_SANDBOX_IMAGE", "skillradar/judge-sandbox:1")
+IMAGE = os.environ.get("JUDGE_SANDBOX_IMAGE", "skillradar/judge-sandbox:2")
 
 DRIVER = r"""
 import importlib.util, json, random, signal, sys, traceback

@@ -293,7 +293,7 @@ type Connector interface {
 - 容器内 `sandbox-runner` 为 PID 1：经 `exec` 子命令先设 rlimit 再 exec 用户程序；墙钟超时杀进程组；输出上限；rusage 取 CPU 时间与峰值 RSS；读取 cgroup `memory.events` 的 oom_kill 判 MLE；每个用例后 `kill(-1)` 并回收，杜绝残留进程影响下一个用例。
 - **期望输出不进入沙箱**：runner 只回传程序输出，比对在沙箱外进行（tokens / lines / exact / float）。runner 与用户程序同 uid，若把答案放进容器，程序可能通过 /proc 读取。
 - 语言：C++（g++ 14，GNU++20）、Java（OpenJDK 25，CDS 加速启动，`-Xmx` 限堆）、Python 3.13（先做语法检查，语法错误判 CE）。时限以 C++ 为基准，Java 2× + 0.5 s、Python 5×。
-- 判定：AC / WA / TLE / MLE / OLE / RE / CE / SE；默认遇到首个失败用例即停止（杀容器）。
+- 判定：AC / WA / TLE / MLE / OLE / RE / CE / SE；默认遇到首个失败用例即停止（杀容器）；单元测试题例外，见下。
 - 取舍：judge 需挂载 Docker socket（等同宿主 root），但自身从不执行提交的代码，端口只绑定 localhost；公开部署时加 socket proxy（只放行 containers API）或独立判题主机。
 - 安全测试（集成测试，CI 中运行）：网络/DNS、fork 与线程炸弹、忙循环/睡眠/阻塞超时、四种内存溢出、输出洪泛、文件系统写入与 noexec、权限（uid、capabilities、NoNewPrivs、seccomp）、环境变量泄露、残留进程。
 
@@ -317,6 +317,18 @@ type Connector interface {
 - 前端：每个标签页一条流（由通知铃铛持有），`auth/live.ts` 按事件名分发；做题页收到推送即刷新，提交未完成时另每 3 s 轮询兜底（覆盖推送丢失和清扫器放弃的提交）。
 - `/practice` 列表（题型、难度、站内/LeetCode、进度筛选，筛选写入 URL）；`/practice/{slug}` 题面 + 样例 + 编辑器（textarea，Tab 缩进、Ctrl+Enter 提交、Esc 离开；草稿按题目和语言只存浏览器本地）+ 逐用例结果（样例用例显示输出与 stderr）+ 最近提交。题面用自写的 Markdown 子集解析为 React 元素，不拼 HTML。
 - 未做：代码高亮编辑器（Monaco/CodeMirror，体积大，P7 模拟考时再评估）、自定义输入试运行。
+
+**实现情况（单元测试题、公司标签、自备题库，2026-12）**：
+- 用途：练习不能放进本仓库的题（只存在本机文件夹和本机数据库），以及 OA 里常见的“补全函数 / 类”题型。
+- 数据（V16）：`practice.unit_tests`（起始代码、隐藏的测试文件，目前只支持 Python）；`practice.problem_companies`（一题可属于多家公司，按 `company_key` 匹配）；`problems.origin` 增加 `imported`。
+- 判题：提交存为模块 `solution.py`，测试文件 `test_solution.py` 放在旁边；每个用例对应一个测试方法（`input` 是方法名，`expected` 为空），各用一个新进程。断言失败记 WA；其他异常、导入失败、`sys.exit()` 记 RE；提交里 `print` 的内容进 stderr，不影响判定。有多个正确答案、由答题者命名的 id、分级给分因此都不需要专门的 checker。
+- 这类题总是跑完全部用例：分级题要看到每一级过了几个，模拟考按通过比例给分。为了不让死循环在每个用例上都占满时限，第三个超时或超内存的用例之后停止，页面写明还有几个没跑。
+- 取舍：测试文件与提交在同一容器内，提交读得到它，所以只适合自己练习，不适合给人排名；其他题仍然遵守“期望输出不进入沙箱”。runner 协议增加了 `files`，沙箱镜像标签随之升到 `:2`，避免新旧混用。
+- 可见范围：名为 `test_example…` 的测试显示名字和报错，其余隐藏；分级题（`TestLevel1`…）全部可见并按级统计，与 CodeSignal ICF 能看到测试文件一致。
+- 加载命令 `analytics.problems.folder DIR`：文件夹是原件，数据库是副本，改动后重跑即可；从文件夹里消失的题下架，放回后重新发布。标题和起始代码都相同的多个目录是同一道题（几家公司各放一份），只加载第一份并合并公司标签，否则一场考试会抽到同一题两次。写入前由真实判题程序验证：参考解在时限一半内通过，起始代码不能通过。不在宿主机运行文件夹里的代码（测试名用 `ast` 读取）。
+- 注意：题库对游客公开，私有题不要加载到公开部署的站点。
+- 前端：编辑器以起始代码开头，语言限定为题目的语言（不改用户的语言偏好）；`/practice` 有公司标签时多一个筛选；题面 Markdown 子集增加表格、有序和嵌套列表、斜体，仍渲染为 React 元素。
+- 测试：judge 单元、集成（真实沙箱）与 worker 测试；core-api 集成测试 4 个；加载命令用编造的文件夹测试，数据库部分在 CI 的 judge 任务里跑。
 
 **实现情况（P6 生成流水线，进行中）**：
 - `analytics.problems.generate`，当前 Prompt 版本 `gen-v2`（v1 首批 3 题全部通过、共 $0.44，但测试数据 17–27 MB；v2 在 prompt 中给出数据预算，并把单题测试总量上限定为 10 MB）。一次请求 = 题型 + 难度（+ 可选题材）。生成用 Claude Opus 5.5（effort high，流式，JSON schema 结构化输出，标签为闭合枚举），开启服务端拒答回退（`fallbacks: "default"`），日志和成本按实际作答的模型记。
@@ -365,7 +377,7 @@ type Connector interface {
 **6g. 模拟考**：按公司画像组卷（生成题 + 题库），限时、禁看提示，结束后出报告并更新掌握度。
 
 **实现情况（P7.4 模拟考）**：
-- 组卷（纯函数 `MockExamComposer`）：候选为未做出、可判题（有测试）的已发布题；得分与排程相同（弱项、E≈0.6、题型分散，复用 `StudyPlanner.score`），做过或在以前考试中出现过的题打五折，使每次考试尽量是新题；选出后按题目 rating 从易到难排列。可指定题型（`focus`），否则按全部题型的弱项。可指定公司，按其 OA 画像给题型加权（P7.2）。
+- 组卷（纯函数 `MockExamComposer`）：候选为未做出、可判题（有测试）的已发布题；得分与排程相同（弱项、E≈0.6、题型分散，复用 `StudyPlanner.score`），做过或在以前考试中出现过的题打五折，使每次考试尽量是新题；选出后按题目 rating 从易到难排列。可指定题型（`focus`），否则按全部题型的弱项。可指定公司，按其 OA 画像给题型加权（P7.2）；也可只考带该公司标签的题（`onlyCompany`），这时不再按画像加权，因为这些题本身就是该公司的题型分布。
 - 规模：1–4 题、15–240 分钟（默认 2 题 60 分钟）；同一用户同时只能有一场进行中（部分唯一索引兜底并发）；剩余可选题不足时返回 409 并说明。
 - 数据（V10）：`practice.mock_exams`（minutes、focus、started_at、ends_at、finished_at）、`mock_exam_problems`（顺序）；`practice.submissions.mock_exam_id`。提交时在同一条 INSERT 里判断：该题属于用户进行中且未到时的考试，就关联到这场考试；超时后的提交是普通提交。
 - 结束：主动交卷，或到时自动结束——不需要定时任务，任何读取时把 `ends_at` 已过的考试记为在 `ends_at` 结束。到时前已提交、交卷时仍在判的提交照样计分（报告每次由提交现算）。
